@@ -1,10 +1,15 @@
 # TreeFrogLNR-UI
 
-**v0.1.0-beta.1 · Código en pruebas · Pendiente de validación en una SF3500 física**
+**v0.1.0-beta.2 · En pruebas para SF3500**
 
-Este repositorio contiene el menú de [TreeFrogLNR](https://github.com/PaPer-DJ/TreeFrogLNR). LaNaveRETRO mantiene esta adaptación de [FrogUI](https://github.com/tzubertowski/FrogUI/tree/77ebbd5da4214b557534388922a4dd416171229f) en la rama `lnr`. La revisión de partida es la que usa TreeFrogUI v2.0.0_g.
+Este es el menú de [TreeFrogLNR](https://github.com/PaPer-DJ/TreeFrogLNR) de LaNaveRETRO. La rama `lnr` parte de [FrogUI](https://github.com/tzubertowski/FrogUI/tree/77ebbd5da4214b557534388922a4dd416171229f), la revisión usada por TreeFrogUI v2.0.0_g. La beta.1 ha arrancado en una SF3500 física. La beta.2 se ha comprobado en QEMU y está pendiente de probar en la consola.
 
-La primera beta añade el distintivo **TREEFROGLNR BETA 1** en la portada horizontal y una variante que se adapta al espacio disponible junto a las pestañas. Opciones e Info muestran la versión del menú. El archivo `cubegm/version.txt` sigue identificando la distribución de origen.
+## Cambios desde la beta.1
+
+- Retrowave-LNR presenta la portada, la lista y los ajustes con iconos, ayuda contextual y texto adaptado a 854 × 480 y 640 × 480. Los recursos de Atkinson Hyperlegible Bold, el esquema y el perfil están en el repositorio principal. El español adicional se instala en `frogui/lang/lnr/es_ES.json`.
+- En **Ajustes → Biblioteca → Imágenes de juego** se elige Clásico, Cajas, Capturas, Logos o Sin imagen. Cajas es la selección inicial. Para `roms/32x/BC Racers (USA).zip` se busca `BC Racers (USA).png` dentro de `media/boxes`, `media/images` o `media/wheels` del mismo sistema, según la opción. Se conservan `.res` y las rutas anteriores. El selector de Recientes da prioridad a la captura de la partida.
+- Una imagen nueva espera **500 ms** desde el último cambio de selección. La caché responde al instante. La cuadrícula da prioridad al juego seleccionado y resuelve como máximo una entrada nueva por fotograma. La caché de miniaturas tiene un presupuesto de 768 KiB. Las ausencias se recuerdan en RAM en la lista actual. El decodificador limita la entrada a 2.097.152 píxeles y 8.192 por lado. Se admite también RGB565 crudo de 250 × 250.
+- Las fuentes se reservan al tamaño del archivo. Los alfabetos de respaldo se cargan bajo demanda. Cambiar de diseño conserva las preferencias de reanudación y autoguardado.
 
 ## Compilar el menú
 
@@ -22,7 +27,7 @@ sha256sum "$OUTDIR/frogui_libretro.so"
 
 El resultado de la compilación es **`out/frogui_libretro.so`**. El binario que figura en la raíz pertenece al proyecto original. No lo instales como beta de TreeFrogLNR.
 
-El compilador incluye la fecha en la pantalla Info. Para reproducir la beta.1 byte por byte en Debian 13 con GCC 6.3.0 del SDK y `libfaketime`, ejecuta la compilación con la fecha original solo para ese proceso.
+El compilador incluye la fecha en la pantalla Info. Para reproducir la beta.2 byte por byte en Debian 13 con GCC 6.3.0 del SDK y `libfaketime`, ejecuta la compilación con la fecha original solo para ese proceso.
 
 ```bash
 env TZ=UTC FAKETIME='@2026-12-27 12:00:00' FAKETIME_DONT_FAKE_MONOTONIC=1 \
@@ -30,7 +35,11 @@ env TZ=UTC FAKETIME='@2026-12-27 12:00:00' FAKETIME_DONT_FAKE_MONOTONIC=1 \
     ./build_libretro.sh
 ```
 
-La beta.1 mide 1.424.308 bytes. Su SHA-256 es `83d16976e76c581f24b2f6aae545779efc753840101eaaeca50f2a65ef6620c9`.
+El binario de prueba mide 1.485.940 bytes. Su SHA-256 es `26c79947f6289954995aa904a7d0adebc21b5c99a9188ced7eeade70c68580c0`.
+
+## Pruebas de desarrollo
+
+Ejecuta `sh tests/lnr_art.sh` con un compilador C nativo para comprobar los límites de 499 y 500 ms, cancelación, rutas, transparencia, errores y expulsión de imágenes de la caché. `python3 tests/test_translations.py` comprueba las claves de reasignación. La prueba `tests/test_render_theme.c` se ejecuta desde `sdcard/frogui` del repositorio principal, donde están los esquemas originales.
 
 FrogUI es obra de Tomasz Zubertowski, Desoxyn, Q_ta y demás colaboradores. Esta adaptación mantiene la [licencia de la interfaz](LICENSE) [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/deed.es). Cada dependencia conserva su licencia.
 

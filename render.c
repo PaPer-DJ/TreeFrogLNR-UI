@@ -1,4 +1,6 @@
 #include "render.h"
+#include "lnr_art.h"
+#include <errno.h>
 #include "frogui_settings.h"
 #include "common/i18n.h"
 #include "font.h"
@@ -7,7 +9,6 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <sys/stat.h>
 #include <unistd.h>
 
 #ifndef min
@@ -359,11 +360,11 @@ void render_header(uint16_t *framebuffer, const char *title) {
   }
 }
 
-/* TreeFrogLNR beta 1. Fixed pixel lettering: no theme files, new font sizes
+/* TreeFrogLNR beta 2. Fixed pixel lettering: no theme files, new font sizes
  * or SD reads. Shared by the tab bar and the stock Horizontal home page. */
 static void lnr_word(uint16_t *fb, int x, int y, const char *word, uint16_t ink) {
   static const uint8_t rows['T' - '0' + 1][7] = {
-    ['1'-'0'] = {4,12,4,4,4,4,14},      ['A'-'0'] = {14,17,17,31,17,17,17},
+    ['2'-'0'] = {14,17,1,2,4,8,31},      ['A'-'0'] = {14,17,17,31,17,17,17},
     ['B'-'0'] = {30,17,17,30,17,17,30}, ['E'-'0'] = {31,16,16,30,16,16,31},
     ['F'-'0'] = {31,16,16,30,16,16,16}, ['G'-'0'] = {14,17,16,23,17,17,14},
     ['L'-'0'] = {16,16,16,16,16,16,31}, ['N'-'0'] = {17,25,25,21,19,19,17},
@@ -409,7 +410,7 @@ static void lnr_badge(uint16_t *fb, int right, int top, int height, int room) {
   if (tag) {
     render_rounded_rect(fb, right - tag, top, tag, height, 6, mint);
     render_fill_rect(fb, right - tag, top, 6, height, mint);
-    lnr_word(fb, right - tag + 7, y, tag == 78 ? "BETA 1" : "B1", navy);
+    lnr_word(fb, right - tag + 7, y, tag == 78 ? "BETA 2" : "B2", navy);
   }
 }
 
@@ -765,163 +766,6 @@ void get_thumbnail_path(const char *game_path, char *thumb_path,
   // No extension: load_thumbnail() probes .png/.jpg/.jpeg/.bmp then .rgb565.
 }
 
-static int artwork_base_path(const char *game_path, const char *folder,
-                             const char *suffix, char *out, size_t out_size) {
-  const char *slash, *filename, *dot;
-  size_t dir_len, stem_len;
-  if (!game_path || !folder || !suffix || !out || out_size == 0)
-    return 0;
-  slash = strrchr(game_path, '/');
-  if (!slash)
-    return 0;
-  dir_len = (size_t)(slash - game_path);
-  filename = slash + 1;
-  dot = strrchr(filename, '.');
-  stem_len = dot ? (size_t)(dot - filename) : strlen(filename);
-  if (stem_len == 0 ||
-      snprintf(out, out_size, "%.*s/%s/%.*s%s", (int)dir_len, game_path, folder,
-               (int)stem_len, filename, suffix) >= (int)out_size)
-    return 0;
-  return 1;
-}
-
-/* Persistent negative cache for missing artwork. Folder mtimes invalidate
- * entries when a scraper adds or replaces images. */
-typedef struct {
-  uint64_t game_hash;
-  uint64_t folder_sig;
-  uint8_t kind;
-  uint8_t reserved[7];
-} ArtworkMiss;
-#define ARTWORK_MISS_FILE "/mnt/sdcard/frogui/.cache/artwork-misses.bin"
-#define ARTWORK_MISS_MAX 4096
-static ArtworkMiss artwork_misses[ARTWORK_MISS_MAX];
-static size_t artwork_miss_count;
-static int artwork_miss_loaded;
-
-static uint64_t artwork_hash(const char *s) {
-  uint64_t h = UINT64_C(1469598103934665603);
-  if (!s)
-    return h;
-  for (const unsigned char *p = (const unsigned char *)s; *p; p++)
-    h = (h ^ *p) * UINT64_C(1099511628211);
-  return h;
-}
-
-static uint64_t artwork_folder_signature(const char *game_path) {
-  static const char *folders[] = {".res", "Imgs", "images", "Images", NULL};
-  const char *slash = game_path ? strrchr(game_path, '/') : NULL;
-  if (!slash)
-    return 0;
-  size_t dir_len = (size_t)(slash - game_path);
-  uint64_t sig = UINT64_C(1469598103934665603);
-  char path[1024];
-  for (int i = 0; folders[i]; i++) {
-    struct stat st;
-    int n = snprintf(path, sizeof path, "%.*s/%s", (int)dir_len, game_path,
-                     folders[i]);
-    if (n > 0 && (size_t)n < sizeof path && stat(path, &st) == 0) {
-      sig ^= (uint64_t)st.st_mtime +
-             UINT64_C(0x9e3779b97f4a7c15) * (uint64_t)(i + 1);
-      sig = (sig << 7) | (sig >> 57);
-      sig ^= (uint64_t)st.st_size;
-    } else {
-      sig ^= UINT64_C(0x517cc1b727220a95) + (uint64_t)i;
-      sig = (sig << 7) | (sig >> 57);
-    }
-  }
-  return sig;
-}
-
-static void artwork_miss_load(void) {
-  if (artwork_miss_loaded)
-    return;
-  artwork_miss_loaded = 1;
-  FILE *f = fopen(ARTWORK_MISS_FILE, "rb");
-  if (!f)
-    return;
-  artwork_miss_count =
-      fread(artwork_misses, sizeof(ArtworkMiss), ARTWORK_MISS_MAX, f);
-  fclose(f);
-}
-
-static int artwork_miss_contains(uint64_t game_hash, uint64_t folder_sig,
-                                 ArtworkKind kind) {
-  artwork_miss_load();
-  for (size_t i = 0; i < artwork_miss_count; i++)
-    if (artwork_misses[i].game_hash == game_hash &&
-        artwork_misses[i].folder_sig == folder_sig &&
-        artwork_misses[i].kind == (uint8_t)kind)
-      return 1;
-  return 0;
-}
-
-static void artwork_miss_add(uint64_t game_hash, uint64_t folder_sig,
-                             ArtworkKind kind) {
-  artwork_miss_load();
-  if (artwork_miss_contains(game_hash, folder_sig, kind))
-    return;
-  ArtworkMiss miss = {game_hash, folder_sig, (uint8_t)kind, {0}};
-  if (artwork_miss_count < ARTWORK_MISS_MAX)
-    artwork_misses[artwork_miss_count++] = miss;
-  else {
-    memmove(artwork_misses, artwork_misses + 1,
-            (ARTWORK_MISS_MAX - 1) * sizeof(ArtworkMiss));
-    artwork_misses[ARTWORK_MISS_MAX - 1] = miss;
-  }
-  mkdir("/mnt/sdcard/frogui", 0755);
-  mkdir("/mnt/sdcard/frogui/.cache", 0755);
-  FILE *f = fopen(ARTWORK_MISS_FILE, "ab");
-  if (f) {
-    fwrite(&miss, sizeof miss, 1, f);
-    fclose(f);
-  }
-}
-
-int load_game_artwork(const char *game_path, ArtworkKind kind,
-                      Thumbnail *thumb) {
-  static const char *folders[] = {".res", "Imgs", "images", "Images", NULL};
-  static const char *box_suffixes[] = {"", NULL};
-  static const char *title_suffixes[] = {"-title",       "_title",
-                                         ".title",       "-titlescreen",
-                                         "_titlescreen", ".titlescreen",
-                                         "-screenshot",  "_screenshot",
-                                         ".screenshot",  "-screen",
-                                         "_screen",      "-preview",
-                                         "_preview",     NULL};
-  const char **suffixes =
-      kind == ARTWORK_TITLE_SCREEN ? title_suffixes : box_suffixes;
-  char base[1024];
-  if (!game_path || !thumb)
-    return 0;
-  /* Port launchers live at ports/ root; data is in a hidden sibling folder. */
-  const char *slash = strrchr(game_path, '/');
-  const char *dot = strrchr(game_path, '.');
-  if (kind == ARTWORK_BOXART && slash && dot && strcasecmp(dot, ".sh") == 0) {
-    int n = snprintf(base, sizeof base, "%.*s.png", (int)(dot - game_path),
-                     game_path);
-    if (n > 0 && (size_t)n < sizeof base && load_thumbnail(base, thumb))
-      return 1;
-  }
-  uint64_t game_hash = artwork_hash(game_path);
-  uint64_t folder_sig = artwork_folder_signature(game_path);
-  if (artwork_miss_contains(game_hash, folder_sig, kind)) {
-    free_thumbnail(thumb);
-    return 0;
-  }
-  for (int f = 0; folders[f]; f++) {
-    for (int s = 0; suffixes[s]; s++) {
-      if (!artwork_base_path(game_path, folders[f], suffixes[s], base,
-                             sizeof base))
-        continue;
-      if (load_thumbnail(base, thumb))
-        return 1;
-    }
-  }
-  artwork_miss_add(game_hash, folder_sig, kind);
-  return 0;
-}
-
 static uint16_t rgb24_to_rgb565(uint8_t r, uint8_t g, uint8_t b) {
   return ((r >> 3) << 11) | ((g >> 2) << 5) | (b >> 3);
 }
@@ -938,13 +782,26 @@ static uint8_t
 // in a side buffer and composited per-pixel at render time, so transparent
 // boxart shows whatever is actually behind it (theme/background image).
 static int load_image_thumbnail(const char *path, Thumbnail *thumb) {
+  /* Reject oversized originals before stb allocates the decoded image.
+   * 2 Mi pixels admits 1080p and bounds the RGBA output to 8 MiB. Keep
+   * one file open for both the header inspection and the actual decode. */
+  FILE *fp = fopen(path, "rb");
+  if (!fp) return -1;
   int w, h, ch;
-  unsigned char *img = stbi_load(path, &w, &h, &ch, 4); // force RGBA
-  if (!img)
-    return 0;
-  if (w <= 0 || h <= 0) {
+  errno = 0;
+  if (!stbi_info_from_file(fp, &w, &h, &ch) || w <= 0 || h <= 0 ||
+      w > 8192 || h > 8192 || w > (2 * 1024 * 1024) / h) {
+    int retry = ferror(fp) || errno == ENOMEM;
+    fclose(fp);
+    return retry ? -1 : 0;
+  }
+  errno = 0;
+  unsigned char *img = stbi_load_from_file(fp, &w, &h, &ch, 4);
+  int retry = ferror(fp) || errno == ENOMEM;
+  fclose(fp);
+  if (!img || retry || w <= 0 || h <= 0) {
     stbi_image_free(img);
-    return 0;
+    return retry ? -1 : 0;
   }
 
   int dw = w, dh = h;
@@ -979,75 +836,70 @@ static int load_image_thumbnail(const char *path, Thumbnail *thumb) {
   return 1;
 }
 
-int load_thumbnail(const char *base_path, Thumbnail *thumb) {
-  if (!base_path || !thumb)
-    return 0;
-  thumb->data = NULL;
-  thumb->alpha = NULL;
-  thumb->width = 0;
-  thumb->height = 0;
+static int probe_file(const char *path) {
+  if (access(path, F_OK) == 0) return 1;
+  return errno == ENOENT || errno == ENOTDIR ? 0 : -1;
+}
 
-  char p[1024];
-  // Decodable image formats first (easy to drop in), then raw fallback.
-  static const char *exts[] = {".png", ".jpg", ".jpeg", ".bmp", NULL};
-  for (int i = 0; exts[i]; i++) {
-    snprintf(p, sizeof p, "%s%s", base_path, exts[i]);
-    if (access(p, F_OK) == 0 && load_image_thumbnail(p, thumb))
-      return 1;
+static int read_raw_rgb565(const char *path, Thumbnail *thumb) {
+  /* The historical 250x200 and 200x250 byte counts are identical. Keep
+   * the original wide-first interpretation for these headerless files. */
+  static const int sizes[][2] = {
+      {64, 64}, {128, 128}, {160, 160}, {200, 200}, {250, 200}, {250, 250}};
+  int present = probe_file(path);
+  if (present <= 0) return present;
+  FILE *fp = fopen(path, "rb");
+  if (!fp) return -1;
+  long length;
+  if (fseek(fp, 0, SEEK_END) || (length = ftell(fp)) < 0 ||
+      fseek(fp, 0, SEEK_SET)) {
+    fclose(fp);
+    return -1;
   }
-  snprintf(p, sizeof p, "%s.rgb565", base_path);
-  return load_raw_rgb565(p, thumb);
+  for (size_t i = 0; i < sizeof sizes / sizeof *sizes; ++i) {
+    int w = sizes[i][0], h = sizes[i][1];
+    if (w * h * 2 != length || (size_t)length > sizeof thumbnail_buffer) continue;
+    size_t read_bytes = fread(thumbnail_buffer, 1, (size_t)length, fp);
+    fclose(fp);
+    if (read_bytes != (size_t)length) return -1;
+    *thumb = (Thumbnail){thumbnail_buffer, NULL, w, h};
+    return 1;
+  }
+  fclose(fp);
+  return 0;
+}
+
+int lnr_art_probe_base(const char *base, Thumbnail *thumb) {
+  static const char *const exts[] = {".png", ".jpg", ".jpeg", ".bmp"};
+  char p[1024];
+  if (!base || !thumb) return 0;
+  *thumb = (Thumbnail){0};
+  size_t len = strlen(base);
+  if (len >= sizeof p) return 0;
+  memcpy(p, base, len);
+  for (size_t i = 0; i < sizeof exts / sizeof *exts; ++i) {
+    if (strlen(exts[i]) >= sizeof p - len) continue;
+    strcpy(p + len, exts[i]);
+    int present = probe_file(p);
+    if (present < 0) return -1;
+    if (present) {
+      int decoded = load_image_thumbnail(p, thumb);
+      if (decoded) return decoded;
+    }
+  }
+  if (sizeof ".rgb565" > sizeof p - len) return 0;
+  strcpy(p + len, ".rgb565");
+  return read_raw_rgb565(p, thumb);
+}
+
+int load_thumbnail(const char *base, Thumbnail *thumb) {
+  return base && thumb && lnr_art_probe_base(base, thumb) > 0;
 }
 
 int load_raw_rgb565(const char *path, Thumbnail *thumb) {
-  // Check if file exists
-  if (access(path, F_OK) != 0) {
-    return 0;
-  }
-
-  FILE *fp = fopen(path, "rb");
-  if (!fp) {
-    return 0;
-  }
-
-  fseek(fp, 0, SEEK_END);
-  long file_size = ftell(fp);
-  fseek(fp, 0, SEEK_SET);
-
-  // Try common dimensions - including 160x160 for the resized images
-  int dimensions[][2] = {{64, 64},   {128, 128}, {160, 160},
-                         {200, 200}, {250, 200}, {200, 250}};
-  int num_dims = sizeof(dimensions) / sizeof(dimensions[0]);
-
-  for (int i = 0; i < num_dims; i++) {
-    int w = dimensions[i][0];
-    int h = dimensions[i][1];
-    if (w * h * 2 == file_size) {
-
-      // Check if it fits in our static buffer
-      if (w * h > sizeof(thumbnail_buffer) / 2) {
-        fclose(fp);
-        return 0;
-      }
-
-      thumb->width = w;
-      thumb->height = h;
-      thumb->data = thumbnail_buffer; // Use static buffer
-      thumb->alpha = NULL;            // raw rgb565 has no alpha: opaque
-
-      size_t read_bytes = fread(thumb->data, 1, file_size, fp);
-      fclose(fp);
-
-      if (read_bytes == file_size) {
-        return 1;
-      } else {
-        return 0;
-      }
-    }
-  }
-
-  fclose(fp);
-  return 0;
+  if (!thumb || !path) return 0;
+  *thumb = (Thumbnail){0};
+  return read_raw_rgb565(path, thumb) > 0;
 }
 
 void free_thumbnail(Thumbnail *thumb) {

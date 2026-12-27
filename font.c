@@ -48,17 +48,15 @@ typedef struct {
   int loaded;
 } FontFace;
 
-static uint8_t primary_font_bytes[FONT_BUFFER_MAX_SIZE];
-static uint8_t fallback_font_bytes[FONT_BUFFER_MAX_SIZE];
-static uint8_t latin_font_bytes[FONT_BUFFER_MAX_SIZE];
-
+/* Keep only files in use. The previous three 24 MiB .bss reservations
+ * were virtual address space, not a measure of physical memory usage. */
 static uint8_t glyph_bitmap_arena[GLYPH_PIXEL_POOL_SIZE];
 static size_t arena_offset = 0;
 
 static FT_Library ft_library = NULL;
-static FontFace primary_font = {.buffer = primary_font_bytes};
-static FontFace fallback_font = {.buffer = fallback_font_bytes};
-static FontFace latin_font = {.buffer = latin_font_bytes};
+static FontFace primary_font;
+static FontFace fallback_font;
+static FontFace latin_font;
 
 static hb_buffer_t *hb_buf = NULL;
 static int language_force_font_id = 0;
@@ -227,6 +225,7 @@ void font_set_size(int pixels) {
     pixels = 18;
   if (pixels > MAX_FONT_SIZE)
     pixels = MAX_FONT_SIZE;
+  if (ui_font_size == pixels * UI_SCALE / 100.0f && active_face_size) return;
   ui_font_size = pixels * UI_SCALE / 100.0f;
 
   active_face_size = 0;
@@ -255,11 +254,13 @@ static void unload_font_face(FontFace *face) {
     FT_Done_Face(face->ft_face);
     face->ft_face = NULL;
   }
-  face->loaded = 0;
+  free(face->buffer);
+  memset(face, 0, sizeof *face);
   clear_glyph_cache();
 }
 
 static int load_font_face(FontFace *face, const char *paths[], int path_count) {
+  if (!ft_library) return 0;
   FILE *fp = NULL;
   for (int i = 0; i < path_count; i++) {
     if (!paths[i])
@@ -280,46 +281,44 @@ static int load_font_face(FontFace *face, const char *paths[], int path_count) {
     return 0;
   }
 
-  unload_font_face(face);
-
-  if (fread(face->buffer, 1, (size_t)size, fp) != (size_t)size) {
+  /* Validate before swapping so a failed font preview keeps readable text. */
+  FontFace next = {0};
+  next.buffer = malloc((size_t)size);
+  if (!next.buffer || fread(next.buffer, 1, (size_t)size, fp) != (size_t)size) {
+    free(next.buffer);
     fclose(fp);
-    unload_font_face(face);
     return 0;
   }
   fclose(fp);
-  face->buffer_size = (size_t)size;
-
-  if (FT_New_Memory_Face(ft_library, face->buffer, (FT_Long)face->buffer_size,
-                         0, &face->ft_face)) {
-    unload_font_face(face);
+  next.buffer_size = (size_t)size;
+  if (FT_New_Memory_Face(ft_library, next.buffer, (FT_Long)size, 0, &next.ft_face) ||
+      FT_Set_Pixel_Sizes(next.ft_face, 0, (FT_UInt)(active_face_size ? active_face_size : (int)ui_font_size))) {
+    unload_font_face(&next);
     return 0;
   }
-
-  FT_Set_Pixel_Sizes(face->ft_face, 0, (FT_UInt)ui_font_size);
-  face->hb_font = hb_ft_font_create_referenced(face->ft_face);
-  if (!face->hb_font) {
-    unload_font_face(face);
+  next.hb_font = hb_ft_font_create_referenced(next.ft_face);
+  if (!next.hb_font) {
+    unload_font_face(&next);
     return 0;
   }
-
-  face->loaded = 1;
+  next.loaded = 1;
+  unload_font_face(face);
+  *face = next;
   return 1;
 }
 
-static int load_font_file(const char *font_filename) {
-  char font_paths[4][256];
-  snprintf(font_paths[0], sizeof(font_paths[0]), "/mnt/sdcard/cubegm/fonts/%s",
-           font_filename);
-  snprintf(font_paths[1], sizeof(font_paths[1]), "/mnt/sdcard/frogui/fonts/%s",
-           font_filename);
-  snprintf(font_paths[2], sizeof(font_paths[2]), "/mnt/sdcard/frogui/fonts/%s",
-           font_filename);
-  snprintf(font_paths[3], sizeof(font_paths[3]), "fonts/%s", font_filename);
-
-  const char *paths[4] = {font_paths[0], font_paths[1], font_paths[2],
-                          font_paths[3]};
-  return load_font_face(&primary_font, paths, 4);
+static char primary_name[256];
+static int load_font_file(const char *name) {
+  if (!name || !*name || strlen(name)>=sizeof primary_name) return 0;
+  if (primary_font.loaded && !strcmp(primary_name, name)) return 1;
+  char dirs[3][320];
+  snprintf(dirs[0],sizeof dirs[0],"/mnt/sdcard/cubegm/fonts/%s",name);
+  snprintf(dirs[1],sizeof dirs[1],"/mnt/sdcard/frogui/fonts/%s",name);
+  snprintf(dirs[2],sizeof dirs[2],"fonts/%s",name);
+  const char *paths[]={dirs[0],dirs[1],dirs[2]};
+  if (!load_font_face(&primary_font,paths,3)) return 0;
+  strcpy(primary_name,name);
+  return 1;
 }
 
 static int load_fallback_font(void) {
@@ -369,17 +368,22 @@ void font_load_from_settings(const char *font_name) {
 }
 
 void font_init(void) {
-  if (FT_Init_FreeType(&ft_library))
-    return;
+  if (ft_library || FT_Init_FreeType(&ft_library)) return;
   hb_buf = hb_buffer_create();
+  /* settings_load_file selects the primary face before the first frame. */
+}
 
-  if (!load_font_file("alium_Nunito.ttf")) {
-    font_load_from_settings("GamePocket");
-  }
-
-  load_fallback_font();
-  load_latin_fallback();
-  font_sync_language_fallback();
+void font_shutdown(void) {
+  unload_font_face(&primary_font);
+  unload_font_face(&fallback_font);
+  unload_font_face(&latin_font);
+  if (hb_buf) hb_buffer_destroy(hb_buf);
+  if (ft_library) FT_Done_FreeType(ft_library);
+  hb_buf = NULL;
+  ft_library = NULL;
+  active_face_size = language_force_font_id = 0;
+  render_scale = 100;
+  primary_name[0] = 0;
 }
 
 static inline FontFace *get_face_for_codepoint(uint32_t cp, int *out_font_id) {
@@ -686,11 +690,15 @@ void font_sync_language_fallback(void) {
   int old_font_id = language_force_font_id;
   language_force_font_id = 0;
 
-  if (fallback_font.loaded) {
-    unload_font_face(&fallback_font);
+  static char last_locale[32];
+  const char *locale = i18n_current_language();
+  if (strcmp(locale,last_locale)) {
+    if (fallback_font.loaded) unload_font_face(&fallback_font);
+    snprintf(last_locale,sizeof last_locale,"%s",locale);
   }
-
-  if (!primary_font.loaded || active_language_supported(&primary_font)) {
+  if (!primary_font.loaded && !load_font_file("alium_Nunito.ttf"))
+    load_font_file("GamePocket-Regular-ZeroKern.ttf");
+  if (primary_font.loaded && active_language_supported(&primary_font)) {
     if (old_font_id != language_force_font_id) {
       clear_glyph_cache();
     }

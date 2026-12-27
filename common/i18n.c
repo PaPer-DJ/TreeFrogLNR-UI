@@ -191,6 +191,9 @@ int i18n_init(const char *language) {
     language = "en_US";
   strncpy(i18n_language, language, sizeof(i18n_language) - 1);
   i18n_language[sizeof(i18n_language) - 1] = '\0';
+  /* Keep the original card's language pack intact for rollback. */
+  if (!strcmp(i18n_language,"es_ES") &&
+      load_pack("/mnt/sdcard/frogui/lang/lnr/es_ES.json")) return 1;
   snprintf(path, sizeof(path), "/mnt/sdcard/frogui/lang/builtin/%s.json",
            i18n_language);
   if (load_pack(path))

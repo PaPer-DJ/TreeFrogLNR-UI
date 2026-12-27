@@ -5,6 +5,7 @@
 
 // Initialize font system
 void font_init(void);
+void font_shutdown(void);
 
 // Load font from settings (call when font setting changes)
 void font_load_from_settings(const char *font_name);
