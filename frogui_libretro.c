@@ -52,6 +52,9 @@
 /* Core audio rate (single source of truth: av_info AND the menu-tick length
  * are both derived from this - see ui_menu_tick). */
 #define SAMPLE_RATE  44100
+/* Presentation only. Keep the system's version.txt and libretro identity. */
+#define LNR_RELEASE "v0.1.0-beta.1"
+#define LNR_BUILD "TreeFrogLNR " LNR_RELEASE
 /* roms root: resolved at init. Prefer roms/, accept ROMS/ (exfat-mounted cards
  * are case-sensitive on this kernel), create roms/ if neither exists, so the
  * menu ALWAYS has a valid root instead of NULL entries → SIGBUS addr=0. */
@@ -4978,7 +4981,7 @@ static void render_switch_info(uint16_t *fb) {
     render_header(fb, "SYSTEM INFORMATION");
     int x = CONTENT_X + UI_S(24);
     int y = HEADER_HEIGHT + UI_S(24);
-    font_draw_text(fb, SCREEN_WIDTH, SCREEN_HEIGHT, x, y, "TreeFrogUI", COLOR_HEADER, 1);
+    font_draw_text(fb, SCREEN_WIDTH, SCREEN_HEIGHT, x, y, LNR_BUILD, COLOR_HEADER, 1);
     y += UI_S(42);
     snprintf(line, sizeof line, "Device: %s", device && *device ? device : "Unknown");
     font_draw_text(fb, SCREEN_WIDTH, SCREEN_HEIGHT, x, y, line, COLOR_TEXT);
@@ -6715,6 +6718,31 @@ bool retro_load_game(const struct retro_game_info *info) {
 
 void retro_unload_game(void) {}
 
+/* The settings footer is also available on themes without a tab bar.
+ * Leave the right-hand controls and the system version row intact. */
+static void lnr_settings_footer(uint16_t *fb) {
+    font_set_render_scale(85);
+    int h = UI_S(render_theme_current()->legend_height);
+    int y = SCREEN_HEIGHT - h - UI_S(6);
+    int room = SCREEN_WIDTH - 2 * PADDING - UI_S(14)
+             - font_measure_text(tr("legend.enter_back"), 1);
+    const char *label = LNR_BUILD;
+    int width = font_measure_text(label);
+    if (width > room) {
+        label = "LNR " LNR_RELEASE;
+        width = font_measure_text(label);
+    }
+    if (width > 0 && width <= room && h >= 12) {
+        int baseline, caps;
+        font_cap_metrics(&baseline, &caps);
+        render_rounded_rect(fb, PADDING - UI_S(3), y, width + UI_S(6), h, UI_S(5), LNR_NAVY);
+        font_draw_text_clipped(fb, SCREEN_WIDTH, SCREEN_HEIGHT, PADDING,
+            y + h / 2 - (baseline - caps / 2), label, LNR_MINT,
+            0, y, PADDING + width + UI_S(3), h);
+    }
+    font_set_render_scale(100);
+}
+
 static void render_settings_menu(void) {
     extern const Theme themes[];
     if (!banner_is_loaded())
@@ -6855,6 +6883,7 @@ static void render_settings_menu(void) {
                        START_Y, tr(settings_section_names[settings_folder_section]), COLOR_HEADER);
     render_scroll_indicator(framebuffer, settings_vis_n, cur, list_visible);
     render_legend(framebuffer, LEGEND_X_NONE, 0, 0);
+    lnr_settings_footer(framebuffer);
 }
 
 static void render_remap_wizard(void) {
@@ -7549,6 +7578,8 @@ void retro_run(void) {
             render_clear_screen(framebuffer);
         if (switch_home_view()) {
             render_switch_home(framebuffer);
+            if (settings_horizontal_active())
+                render_lnr_home_badge(framebuffer);
         } else if (horizontal_system_view()) {
             render_system_carousel(framebuffer);
         } else if (icon_system_view()) {

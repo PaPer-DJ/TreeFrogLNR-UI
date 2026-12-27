@@ -133,6 +133,10 @@ void render_header(uint16_t *framebuffer, const char *title);
 /* Top-level Alium-style navigation. active: 0=Recents, 1=Games, 2=Apps,
  * 3=Settings. */
 void render_tabs(uint16_t *framebuffer, int active, uint16_t header_bg);
+/* Shared RGB565 colours and private home artwork for the LNR interface. */
+#define LNR_NAVY 0x08e6
+#define LNR_MINT 0x47b9
+void render_lnr_home_badge(uint16_t *framebuffer) __attribute__((visibility("hidden")));
 
 // Legend modes for X button
 #define LEGEND_X_NONE 0

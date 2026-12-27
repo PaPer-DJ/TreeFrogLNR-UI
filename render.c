@@ -359,6 +359,79 @@ void render_header(uint16_t *framebuffer, const char *title) {
   }
 }
 
+/* TreeFrogLNR beta 1. Fixed pixel lettering: no theme files, new font sizes
+ * or SD reads. Shared by the tab bar and the stock Horizontal home page. */
+static void lnr_word(uint16_t *fb, int x, int y, const char *word, uint16_t ink) {
+  static const uint8_t rows['T' - '0' + 1][7] = {
+    ['1'-'0'] = {4,12,4,4,4,4,14},      ['A'-'0'] = {14,17,17,31,17,17,17},
+    ['B'-'0'] = {30,17,17,30,17,17,30}, ['E'-'0'] = {31,16,16,30,16,16,31},
+    ['F'-'0'] = {31,16,16,30,16,16,16}, ['G'-'0'] = {14,17,16,23,17,17,14},
+    ['L'-'0'] = {16,16,16,16,16,16,31}, ['N'-'0'] = {17,25,25,21,19,19,17},
+    ['O'-'0'] = {14,17,17,17,17,17,14}, ['R'-'0'] = {30,17,17,30,20,18,17},
+    ['T'-'0'] = {31,4,4,4,4,4,4}
+  };
+  for (; *word; ++word) {
+    if (*word == ' ') { x += 6; continue; }
+    if (*word < '0' || *word > 'T') continue;
+    for (int row = 0; row < 7; ++row) {
+      uint8_t bits = rows[*word - '0'][row];
+      for (int col = 0; col < 5; ++col)
+        if (bits & (16 >> col))
+          render_fill_rect(fb, x + col * 2, y + row * 2, 2, 2, ink);
+    }
+    x += 12;
+  }
+}
+
+static void lnr_badge(uint16_t *fb, int right, int top, int height, int room) {
+  const uint16_t navy = LNR_NAVY, mint = LNR_MINT;
+  if (!fb || room < 32 || right < room || right > SCREEN_WIDTH ||
+      top < 0 || top + height > SCREEN_HEIGHT) return;
+  int y = top + (height - 14) / 2;
+  if (room < 44) {
+    /* A narrow 13 x 7 monogram for 4:3 screens with long labels. */
+    static const uint16_t logo[7] = {
+      0x112e, 0x11a9, 0x11a9, 0x116e, 0x116a, 0x1129, 0x1d29
+    };
+    render_rounded_rect(fb, right - 32, top, 32, height, 5, navy);
+    for (int row = 0; row < 7; ++row)
+      for (int col = 0; col < 13; ++col)
+        if (logo[row] & (0x1000 >> col))
+          render_fill_rect(fb, right - 29 + col * 2, y + row * 2, 2, 2, mint);
+    return;
+  }
+  int width = room >= 228 ? 228 : room >= 132 ? 132 : room >= 84 ? 84 : 44;
+  int x = right - width;
+  int tag = width >= 132 ? 78 : width == 84 ? 36 : 0;
+  render_rounded_rect(fb, x, top, width, height, 6, navy);
+  if (width == 228) lnr_word(fb, x + 10, y, "TREEFROG", 0xffff);
+  lnr_word(fb, x + (width - tag - 34 + (width == 228 ? 96 : 0)) / 2, y, "LNR", mint);
+  if (tag) {
+    render_rounded_rect(fb, right - tag, top, tag, height, 6, mint);
+    render_fill_rect(fb, right - tag, top, 6, height, mint);
+    lnr_word(fb, right - tag + 7, y, tag == 78 ? "BETA 1" : "B1", navy);
+  }
+}
+
+static void lnr_tab_badge(uint16_t *fb, int text_end, int center_y) {
+  /* Always reserve the battery corner, including in stock indicator mode.
+   * Never shorten a translated tab or move the battery to fit a badge. */
+  const int battery = PADDING + UI_S(29) + 8;
+  const int right = SCREEN_WIDTH - (battery > 76 ? battery : 76);
+  int height = HEADER_HEIGHT >= 34 ? 28 : 20;
+  if (HEADER_HEIGHT < height) return;
+  int top = min(center_y - height / 2, HEADER_HEIGHT - height);
+  lnr_badge(fb, right, top < 0 ? 0 : top, height, right - text_end - 6);
+}
+
+void render_lnr_home_badge(uint16_t *fb) {
+  if (!fb || SCREEN_WIDTH < 480 || SCREEN_HEIGHT < 320) return;
+  /* The official 640 and 854 backgrounds reserve the two upper corners. */
+  int x = (SCREEN_WIDTH - 228) / 2;
+  render_rounded_rect(fb, x - 1, 16, 230, 32, 7, LNR_MINT);
+  lnr_badge(fb, x + 228, 17, 30, 228);
+}
+
 void render_tabs(uint16_t *framebuffer, int active, uint16_t header_bg) {
   static const char *keys[] = {"tab.recents", "tab.games", "tab.apps",
                                "tab.settings"};
@@ -372,6 +445,7 @@ void render_tabs(uint16_t *framebuffer, int active, uint16_t header_bg) {
   int h = HEADER_HEIGHT - UI_S(5);
   int gap = UI_S(8);
   int compact = frogui_prominimal_style_active();
+  int pad = UI_S(compact ? 5 : 7);
   header_bg = render_theme_colour(RENDER_COLOUR_HEADER_BACKGROUND, header_bg);
   render_fill_rect(framebuffer, 0, 0, SCREEN_WIDTH, HEADER_HEIGHT, header_bg);
   if (frogui_apps_in_settings_get() && active == 2)
@@ -379,7 +453,6 @@ void render_tabs(uint16_t *framebuffer, int active, uint16_t header_bg) {
   for (int i = 0; i < 4; i++) {
     if (i == 2 && frogui_apps_in_settings_get())
       continue;
-    int pad = UI_S(compact ? 5 : 7);
     const char *label = tr(keys[i]);
     int tw = font_measure_text(label, 1);
     int w = tw + pad * 2;
@@ -390,6 +463,7 @@ void render_tabs(uint16_t *framebuffer, int active, uint16_t header_bg) {
                    i == active ? COLOR_TEXT : COLOR_DISABLED, 1);
     x += w + gap;
   }
+  lnr_tab_badge(framebuffer, x - gap - pad, y + h / 2);
   render_battery_colors(framebuffer, frogui_battery_pct(), header_bg,
                         COLOR_HEADER);
 }
