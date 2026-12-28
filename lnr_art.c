@@ -222,7 +222,7 @@ static Entry *reserve(size_t bytes)
  * and long names. Otherwise a 64-cell page could evict itself forever. */
 static int cell_limit(int cells)
 {
-    if (cells <= 0) return 250;
+    if (cells <= 0) return LNR_PREVIEW_W;
     size_t room = (LNR_ART_CACHE_BYTES - sizeof cache) / (size_t)cells;
     int side = 160;
     while ((size_t)side * side * 3 + PATH_CAP > room) --side;

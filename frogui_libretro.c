@@ -55,7 +55,7 @@
  * are both derived from this - see ui_menu_tick). */
 #define SAMPLE_RATE  44100
 /* Presentation only. Keep the system's version.txt and libretro identity. */
-#define LNR_RELEASE "v0.1.0-beta.2"
+#define LNR_RELEASE "v0.1.0-beta.3"
 #define LNR_BUILD "TreeFrogLNR " LNR_RELEASE
 /* roms root: resolved at init. Prefer roms/, accept ROMS/ (exfat-mounted cards
  * are case-sensitive on this kernel), create roms/ if neither exists, so the
@@ -571,6 +571,8 @@ static int  core_picker_idx = 0;
 static int  core_picker_scroll = 0;
 static int  core_picker_current = 0;   /* index of the ACTIVE core (marked ">>") */
 static char core_picker_key[MAX_PATH_LEN];   /* ROM path (per-game) or folder path */
+#include "lnr_manual.h"
+static char picker_manual[MAX_PATH_LEN];
 static char core_picker_title[160];          /* shown under header */
 /* Extension-filter section of the picker (PS1 family). The picker shows two
  * collapsible sections, each with a selectable ">> " header:
@@ -671,13 +673,13 @@ static bool usb_mode_raw_edge(FrogButton button, uint32_t raw) {
     return (raw & mask) && !(usb_mode_prev_raw & mask);
 }
 
-/* Hide cubevol's battery glyph while leaving its centered volume popup intact.
- * fb1 is rotated and/or double-buffered on SF3500-class devices, so physical
- * top-right is not reliably memory top-right and the active page is not always
- * page zero. Clear every memory corner on every virtual page. */
+/* Hide cubevol's glyph only while our own indicator has a valid reading.
+ * The volume popup belongs to the same hardware overlay and stays intact. */
 static int frogui_stock_battery_indicator(void);
+static int g_batt_pct = -1, g_batt_charging;
+static long long g_batt_now, g_batt_poll_due;
 static void fb1_clear_battery_zone(void) {
-    if (frogui_stock_battery_indicator()) return;
+    if (frogui_stock_battery_indicator() || g_batt_pct < 0) return;
     /* Persistent mmap + cached geometry: open/mmap ONCE. The old per-frame
      * open+ioctl+mmap+munmap+close stalled the loop (visible input lag).
      * Do not latch a failed first attempt: early boot may reach FrogUI before
@@ -687,6 +689,9 @@ static void fb1_clear_battery_zone(void) {
     static int pitch = 0, bpp = 4, vx = 0, vw = 0, vh = 0;
     static int corner_w = 0, corner_h = 0, mapped_rows = 0;
     if (!inited) {
+        static long long retry_at;
+        if (g_batt_now < retry_at) return;
+        retry_at = g_batt_now + 2000;
         int fd = open("/dev/fb1", O_RDWR);
         if (fd < 0) return;
         struct fb_var_screeninfo vi; struct fb_fix_screeninfo fi;
@@ -749,9 +754,7 @@ static void fb1_clear_all(void) {
     close(fd);
 }
 
-/* Cached battery % for the header (re-read every ~2s; ADC changes slowly). Also
- * clears cubevol's battery corner each call so its glyph stays hidden. Called by
- * render_header (every screen, every frame). */
+/* Approximation shared with PicoArch, not a per-device calibration. */
 static int raw_to_pct(int raw) {
     /* R36SX packs measure about 64 empty, 153 half and 180 full. */
     if (raw <= 64) return 0;
@@ -759,35 +762,40 @@ static int raw_to_pct(int raw) {
     if (raw < 180) return 50 + (raw - 153) * 50 / (180 - 153);
     return 100;
 }
-/* Persistent ADC fds, opened O_RDWR ONCE like cubevol (battery_adc_init) - these
- * nodes are flaky when re-opened per poll, especially check_adc2. slot 0=adc1
- * (battery), 1=adc2 (charge). Read 1 byte from the kept-open fd each poll. */
+/* Keep successful descriptors open as cubevol does. A missing node during
+ * early boot or a failed read must not disable the gauge for this session. */
+static int battery_fd[2] = { -1, -1 };
 static int read_adc(int slot) {
-    static int fd[2] = { -2, -2 };
     static const char *node[2] = { "/dev/check_adc1", "/dev/check_adc5" };
     if (slot < 0 || slot > 1) return -1;
-    if (fd[slot] == -2) fd[slot] = open(node[slot], O_RDWR);
-    if (fd[slot] < 0) return -1;
+    int *fd = &battery_fd[slot];
+    if (*fd < 0) *fd = open(node[slot], O_RDWR);
+    if (*fd < 0) return -1;
     unsigned char b = 0;
-    lseek(fd[slot], 0, SEEK_SET);
-    int n = read(fd[slot], &b, 1);
-    return (n == 1) ? b : -1;
+    lseek(*fd, 0, SEEK_SET);
+    if (read(*fd, &b, 1) == 1) return b;
+    close(*fd);
+    *fd = -1;
+    return -1;
 }
 
-static int g_batt_charging = 0;
-int frogui_battery_charging(void) { return g_batt_charging; }
-int frogui_battery_color_mode(void);   /* defined after settings_battery_color */
-int frogui_battery_pct(void) {
-    if (frogui_stock_battery_indicator()) return -1;
-    static int cached = -1, tick = 0;
-    if (cached < 0 || (tick++ % 300) == 0) {
+/* The compositor skips unchanged frames. Sample against the monotonic clock,
+ * not a draw count, so the charge state can update while sitting idle. */
+static void battery_poll(long long now) {
+    g_batt_now = now;
+    if (frogui_stock_battery_indicator()) {
+        g_batt_poll_due = 0;
+        g_batt_pct = -1;
+        g_batt_charging = 0;
+    } else if (now >= g_batt_poll_due) {
+        g_batt_poll_due = now + 2000;
         int a1 = read_adc(0), a5 = read_adc(1);
-        cached = (a1 >= 0) ? raw_to_pct(a1) : -1;
-        g_batt_charging = (a5 >= 64) ? 1 : 0;
+        g_batt_pct = a1 < 0 ? -1 : raw_to_pct(a1);
+        g_batt_charging = (a1 >= 0 && a5 >= 64);
     }
-    fb1_clear_battery_zone();
-    return cached;
 }
+int frogui_battery_charging(void) { return g_batt_charging; }
+int frogui_battery_pct(void) { return g_batt_pct; }
 
 /* --- Input (via input.c / cubevol shmem) --- */
 
@@ -856,6 +864,10 @@ static int lnr_es(void) { return !strcmp(i18n_current_language(), "es_ES"); }
 #define LNR_TEXT(es, en) (lnr_es() ? (es) : (en))
 static int lnr_media = LNR_ART_BOXES;
 static const char *const lnr_sources[] = {"classic","boxes","images","wheels","off"};
+/* Game preferences shared with PicoArch. Keep these out of theme profiles. */
+static int lnr_audio, lnr_aspect;
+static const char *const lnr_audio_keys[] = {"stereo", "mono"};
+static const char *const lnr_aspect_keys[] = {"core", "4:3", "16:9"};
 static const char *lnr_media_name(void) {
     static const char *const es[] = {"Clásico","Cajas","Capturas","Logos","Sin imagen"};
     static const char *const en[] = {"Classic","Boxes","Screenshots","Logos","Off"};
@@ -1112,12 +1124,21 @@ static int settings_filter_idx = 1;     /* forced bilinear (option removed from 
 static int settings_filter_idx_on_enter = 0;  /* snapshot for restart-on-change */
 static int settings_quick_resume = 0;      /* boot straight into last game: 0=off, 1=on. Settings key stays "auto_resume" for upgrade compat. */
 static int settings_custom_aspect_ratios = 0; /* expose forced aspect-ratio choices in PicoArch */
-static int settings_autosave_autoload = 1; /* auto-save on pause/quit + auto-load on any game launch (boot or manual pick): 0=off, 1=on */
+static int settings_autosave_autoload = 0; /* opt in to autosave/load independently of quick resume */
 static int settings_anim = 1;           /* UI animations: 0=off, 1=on */
 static int settings_menu_sounds = 0;    /* short navigation tick: 0=off, 1=on */
 enum { STYLE_VERTICAL, STYLE_HORIZONTAL, STYLE_SYSTEM, STYLE_PROMINIMAL, STYLE_COUNT };
 static int settings_style = STYLE_VERTICAL;
 static int settings_explore_layout = STYLE_VERTICAL;
+static void systems_view_step(int delta) {
+    /* The legacy carousel renders over a banner, which Retrowave disables.
+     * Use the same two choices for the shortcut and the Settings row. */
+    if (lnr_active())
+        settings_explore_layout = settings_explore_layout == STYLE_VERTICAL
+                                ? STYLE_SYSTEM : STYLE_VERTICAL;
+    else
+        settings_explore_layout = (settings_explore_layout + delta + 3) % 3;
+}
 enum { SETTINGS_LAYOUT_SECTIONS, SETTINGS_LAYOUT_FOLDER };
 static int settings_layout = SETTINGS_LAYOUT_SECTIONS;
 /* Controls decorative pills; renderers must keep selected-row pills visible. */
@@ -1130,7 +1151,7 @@ static int settings_hide_extensions = 1; /* hide file extensions in the browser:
 static int settings_backgrounds = 1;     /* show per-system background images: 0=off (solid theme bg), 1=on */
 static int settings_background_dim = 15; /* darken background artwork: 0=unchanged, 100=black */
 static int settings_file_cache = 0;      /* cache folder listings only when enabled */
-static int settings_battery_color = 0;   /* "Nel Battery Mode": solid color light by level instead of fill bar */
+static int settings_battery_color = 0;   /* colour the LNR fill by battery level */
 static int settings_stock_battery = 1;   /* cubevol's original fb1 indicator */
 static int settings_game_switcher = 1;  /* recents as box-art carousel: 0=off, 1=on */
 static int settings_apps_in_settings = 0;
@@ -1236,7 +1257,8 @@ static const char *settings_layout_keys[] = {"sections", "folder"};
  * and FONT are special (dynamic option lists); ACTION opens the remap wizard. */
 typedef enum { RT_HEADER, RT_INFO, RT_TOGGLE, RT_RANGE, RT_UI_THEME, RT_SETTINGS_LAYOUT, RT_FONT, RT_WALLPAPER,
                RT_WALLFIT, RT_PALETTE, RT_THEME_PACK, RT_ICON_PACK, RT_ROM_SOURCE, RT_OTG_STATUS,
-               RT_CACHE_REBUILD, RT_ACTION, RT_OPEN_APPS, RT_LANGUAGE, RT_RTC_TIME, RT_RTC_SYNC, RT_MEDIA } SRowType;
+               RT_CACHE_REBUILD, RT_ACTION, RT_OPEN_APPS, RT_LANGUAGE, RT_RTC_TIME, RT_RTC_SYNC,
+               RT_MEDIA, RT_CHOICE } SRowType;
 typedef struct {
     SRowType type;
     const char *label;
@@ -1272,6 +1294,7 @@ enum {
     ROW_HIDEEMPTY,
     ROW_LIB,
     ROW_MEDIA,
+    ROW_SYSTEMS_VIEW,
     ROW_APPS,
     ROW_OPEN_APPS,
     ROW_SOURCE,
@@ -1282,7 +1305,8 @@ enum {
     ROW_PLAY,
     ROW_RESUME,
     ROW_AUTO,
-    ROW_ASPECT,
+    ROW_GAME_AUDIO,
+    ROW_GAME_ASPECT,
     ROW_RTC,
     ROW_DATE,
     ROW_SYNC,
@@ -1322,6 +1346,7 @@ static const SRow settings_rows[] = {
     [ROW_HIDEEMPTY] = { RT_TOGGLE, "settings.hide_empty_folders", &settings_hide_empty },
     [ROW_LIB] = { RT_HEADER, "settings.library" },
     [ROW_MEDIA] = { RT_MEDIA, "Game images", &lnr_media },
+    [ROW_SYSTEMS_VIEW] = { RT_CHOICE, "Systems view", &settings_explore_layout, 0, STYLE_SYSTEM },
     [ROW_APPS] = { RT_TOGGLE, "Apps in Settings", &settings_apps_in_settings },
     [ROW_OPEN_APPS] = { RT_OPEN_APPS, "Open Apps" },
     [ROW_SOURCE] = { RT_ROM_SOURCE, "settings.rom_source" },
@@ -1332,7 +1357,8 @@ static const SRow settings_rows[] = {
     [ROW_PLAY] = { RT_HEADER, "settings.gameplay" },
     [ROW_RESUME] = { RT_TOGGLE, "settings.quick_resume", &settings_quick_resume },
     [ROW_AUTO] = { RT_TOGGLE, "settings.autosave_autoload", &settings_autosave_autoload },
-    [ROW_ASPECT] = { RT_TOGGLE, "settings.custom_aspect_ratios", &settings_custom_aspect_ratios },
+    [ROW_GAME_AUDIO] = { RT_CHOICE, "Game audio", &lnr_audio, 0, 1 },
+    [ROW_GAME_ASPECT] = { RT_CHOICE, "Game aspect ratio", &lnr_aspect, 0, 2 },
     [ROW_RTC] = { RT_HEADER, "settings.rtc_emulation" },
     [ROW_DATE] = { RT_RTC_TIME, "settings.rtc_time" },
     [ROW_SYNC] = { RT_RTC_SYNC, "settings.rtc_sync_usb" },
@@ -1352,6 +1378,11 @@ static bool otg_roms_available(void);
  * but cannot be changed until its prerequisite is enabled. */
 static bool settings_row_enabled(const SRow *r) {
     if (!r) return false;
+    if (r->val == &settings_battery_color && settings_stock_battery) return false;
+    if (r->val == &lnr_aspect) {
+        const char *device = getenv("TF_DEVICE");
+        if (device && !strcmp(device, "GB350")) return false;
+    }
     if (lnr_active() && (r->type == RT_SETTINGS_LAYOUT ||
                          r->val == &settings_center_text || r->val == &settings_pillboxes))
         return false;
@@ -1365,7 +1396,9 @@ static bool settings_row_enabled(const SRow *r) {
             return false;
     }
     if (r->type == RT_THEME_PACK) return settings_backgrounds != 0;
-    if (r->type == RT_ICON_PACK) return settings_explore_layout == STYLE_SYSTEM;
+    if (r->type == RT_ICON_PACK)
+        return settings_explore_layout == STYLE_SYSTEM ||
+               (lnr_active() && settings_explore_layout == STYLE_VERTICAL);
     return true;
 }
 
@@ -1444,7 +1477,11 @@ static void settings_apply_style_defaults(void) {
     int old_backgrounds = settings_backgrounds;
     APPLY_STYLE_VALUE(settings_backgrounds, OV_BACKGROUNDS, backgrounds,
                       profile.has_background_images, profile.background_images, 1);
-    if (lnr_active()) settings_backgrounds = 0;
+    if (lnr_active()) {
+        settings_backgrounds = 0;
+        if (settings_explore_layout == STYLE_HORIZONTAL)
+            settings_explore_layout = STYLE_VERTICAL;
+    }
     if (!lnr_active()) lnr_view_release();
     if (old_backgrounds && !settings_backgrounds) banner_clear();
     APPLY_STYLE_VALUE(settings_game_switcher, OV_GAME_SWITCHER, game_switcher,
@@ -1899,6 +1936,8 @@ static void lnr_first_start(int has_lnr, int explicit_language, int stock_theme)
 }
 
 static void settings_load_file(void) {
+    settings_quick_resume = settings_autosave_autoload = 0;
+    lnr_audio = lnr_aspect = 0;
     settings_override_meta_loaded = 0;
     bool has_lnr = false, explicit_language = false;
     settings_overrides.mask = 0;
@@ -1953,6 +1992,11 @@ static void settings_load_file(void) {
             has_lnr = true;
             for (int j = 0; j < LNR_ART_COUNT; j++)
                 if (!strcmp(val, lnr_sources[j])) lnr_media = j;
+        } else if (!strcmp(line, "lnr_audio")) {
+            lnr_audio = !strcmp(val, lnr_audio_keys[1]);
+        } else if (!strcmp(line, "lnr_aspect")) {
+            lnr_aspect = !strcmp(val, lnr_aspect_keys[1]) ? 1 :
+                         !strcmp(val, lnr_aspect_keys[2]) ? 2 : 0;
         } else if (strcmp(line, "language") == 0) {
             explicit_language = true;
             for (int i = 0; i < i18n_language_count(); i++)
@@ -2128,7 +2172,7 @@ static void settings_load_file(void) {
         } while (0)
         MIGRATE_OVERRIDE(OV_QUICK_RESUME, quick_resume, settings_quick_resume, 0,
                          pm.has_quick_resume, pm.quick_resume);
-        MIGRATE_OVERRIDE(OV_AUTOSAVE, autosave_autoload, settings_autosave_autoload, 1,
+        MIGRATE_OVERRIDE(OV_AUTOSAVE, autosave_autoload, settings_autosave_autoload, 0,
                          pm.has_autosave_autoload, pm.autosave_autoload);
         MIGRATE_OVERRIDE(OV_LAYOUT, layout, settings_layout, SETTINGS_LAYOUT_SECTIONS,
                          pm.has_settings_layout && strcmp(pm.settings_layout, "folder") == 0,
@@ -2214,12 +2258,12 @@ static void resolve_roms_root(void) {
     strcpy(g_roms_path, ROMS_PATH_DEFAULT);
 }
 
-static void settings_save_file(void) {
+static int settings_write_config(void) {
     extern const Theme themes[];
     settings_palette_sync_to_style();
     mkdir_p(SETTINGS_DIR);
     FILE *f = fopen(SETTINGS_FILE, "w");
-    if (!f) { dbg("settings save: fopen failed"); return; }
+    if (!f) { dbg("settings save: fopen failed"); return 0; }
     fprintf(f, "theme=%s\n", themes[settings_treefrogui_theme_idx].name);
     fprintf(f, "horizontal_theme=%s\n", themes[settings_horizontal_theme_idx].name);
     fprintf(f, "prominimal_theme=%s\n", themes[settings_prominimal_theme_idx].name);
@@ -2227,6 +2271,8 @@ static void settings_save_file(void) {
     fprintf(f, "font_size=%d\n", settings_font_size);
     fprintf(f, "language=%s\n", i18n_current_language());
     fprintf(f, "lnr_media=%s\n", lnr_sources[lnr_media]);
+    fprintf(f, "lnr_audio=%s\n", lnr_audio_keys[lnr_audio]);
+    fprintf(f, "lnr_aspect=%s\n", lnr_aspect_keys[lnr_aspect]);
     fprintf(f, "wallpaper=%s\n",
             (settings_wallpaper_idx > 0 && settings_wallpaper_idx < wallpaper_count)
             ? wallpaper_files[settings_wallpaper_idx] : "none");
@@ -2292,9 +2338,13 @@ static void settings_save_file(void) {
             settings_section_open[0] ? 1 : 0, settings_section_open[1] ? 1 : 0,
             settings_section_open[2] ? 1 : 0, settings_section_open[3] ? 1 : 0,
             settings_section_open[4] ? 1 : 0, settings_section_open[5] ? 1 : 0);
-    fflush(f);
-    fsync(fileno(f));
-    fclose(f);
+    int ok = !ferror(f) && fflush(f) == 0 && fsync(fileno(f)) == 0;
+    if (fclose(f)) ok = 0;
+    return ok;
+}
+
+static void settings_save_file(void) {
+    if (!settings_write_config()) return;
     cube_pmem_backlight_sync(settings_brightness);
     settings_write_volume();
     sync();  /* SD-card flush */
@@ -2736,7 +2786,7 @@ static int system_direntry_cmp(const void *a, const void *b) {
 /* A directory named media can also contain real games. Inspect just its
  * first level, never the thousands of images beneath boxes/images/wheels. */
 static int lnr_resource_name(const char *n) {
-    return !strcasecmp(n,"boxes") || !strcasecmp(n,"images") || !strcasecmp(n,"wheels");
+    return !strcasecmp(n,"boxes") || !strcasecmp(n,"images") || !strcasecmp(n,"wheels") || !strcasecmp(n,"manuals");
 }
 static int lnr_resource_dir(const char *base, const char *name) {
     size_t root = strlen(ROMS_PATH);
@@ -2808,7 +2858,7 @@ static int folder_has_games(const char *path, int depth) {
  * then rewrites the cache. Cache lives in frogui/.cache/, never in the rom dirs,
  * and the whole feature is behind settings_file_cache so it can be turned off. */
 #define CACHE_DIR   SETTINGS_DIR "/.cache"
-#define CACHE_MAGIC 0x36435546u    /* "FUC6" — bumped when the listing content
+#define CACHE_MAGIC 0x37435546u    /* "FUC7" — bumped when the listing content
                                      * changes WITHOUT the dir mtime moving
                                      * (e.g. extension-whitelist edits). */
 #define CACHE_MAX_ENTRIES 100000   /* sanity cap to reject a corrupt count */
@@ -3335,10 +3385,9 @@ static void render_game_switcher(uint16_t *framebuffer) {
     }
 }
 
-/* Box-art side panel (Onion/muOS-style): right portion of the list view shows
- * the selected game's box art + name. Opaque card is drawn first so any
- * overflowing list-row text on the left is painted over. */
-static void render_boxart_panel(uint16_t *fb, const char *full_path, const char *name) {
+/* The selected title already appears in the list. Use the entire right
+ * panel for artwork, respecting the original aspect ratio. */
+static void render_boxart_panel(uint16_t *fb, const char *full_path) {
     int px   = SCREEN_WIDTH * 58 / 100;
     int top  = UI_S(44);
     int bot  = SCREEN_HEIGHT - UI_S(40);
@@ -3349,17 +3398,11 @@ static void render_boxart_panel(uint16_t *fb, const char *full_path, const char 
     lnr_art_focus(full_path,selected_index,entry_count,lnr_media,0);
     const Thumbnail *image = lnr_art_get(full_path,selected_index);
     if (!image) return;
-    Thumbnail ctb = *image;
-
-    int nameh = UI_S(22);
-    int aw = pw, ah = ph - nameh;
     /* Repaint the true background (banner slice or theme bg) instead of an
      * opaque card: covers list-text overflow, and transparent box art shows
      * the real background through it. */
     banner_fill_region(fb, px, top, pw, ph, COLOR_BG);
-    switcher_blit565(fb, ctb.data, ctb.alpha, ctb.width, ctb.height, px, top, aw, ah, 0);
-
-    lnr_view_fit(fb,name,px,top+ah+nameh/2,pw,0,COLOR_TEXT,1);
+    render_thumbnail_contained(fb,image,px,top,pw,ph);
 }
 
 /* Switch the browser into the recents view (used by the Recents entry and, when
@@ -3973,7 +4016,8 @@ static void request_standalone_launch(const char *bin_path, const char *rom_path
     if (dot) *dot = '\0';
     /* Media playback is an app, not a game: keep MP3/video launches out of
      * Recents so that list remains useful for actual games. */
-    if (strcmp(bin_path, ROCKBOX_BIN) != 0 && strcmp(bin_path, VIDEO_BIN) != 0 &&
+    if (!(strcmp(bin_path, EBOOK_BIN) == 0 && strstr(rom_path, "/media/manuals/")) &&
+        strcmp(bin_path, ROCKBOX_BIN) != 0 && strcmp(bin_path, VIDEO_BIN) != 0 &&
         strcmp(bin_path, FROGSHELL_CORE) != 0 &&
         strcmp(bin_path, THEME_INSTALLER_BIN) != 0) {
         dbg("standalone_launch: calling recent_games_add");
@@ -4290,7 +4334,7 @@ static void handle_extf_kbd(void) {
 /* These lists reserve one visible slot for their heading/subtitle. Keep their
  * navigation and drawing capacities aligned so selection cannot go offscreen. */
 #define SUBTITLE_LIST_ROWS ((VISIBLE_ENTRIES - 1) < 1 ? 1 : (VISIBLE_ENTRIES - 1))
-#define PICKER_ROWS SUBTITLE_LIST_ROWS
+#define PICKER_ROWS (lnr_active() ? LNR_PICK_ROWS : SUBTITLE_LIST_ROWS)
 #define THEME_INSTALLER_ROWS SUBTITLE_LIST_ROWS
 #define EXTF_POOL_N ((int)(sizeof(extf_pool) / sizeof(extf_pool[0])) - 1)
 
@@ -4299,6 +4343,7 @@ static void handle_extf_kbd(void) {
  * ">> EXTENSIONS" collapses/expands that section so long core lists can be
  * skipped with one press. */
 enum {
+    PR_MANUAL,
     PR_CORE_HDR,   /* ">> Cores [-]" section header */
     PR_CORE,       /* "Default (auto)" / one core per row */
     PR_EXT_HDR,    /* ">> EXTENSIONS [-]" section header (filter folders only) */
@@ -4312,6 +4357,7 @@ static int picker_rows_n = 0;
 
 static void picker_rows_build(void) {
     int n = 0;
+    if (picker_manual[0]) picker_rows_buf[n++] = (PickerRow){PR_MANUAL, -1, -1};
     picker_rows_buf[n].type = PR_CORE_HDR; picker_rows_buf[n].core = -1; picker_rows_buf[n].ext = -1; n++;
     if (extf_cores_open)
         for (int i = 0; i < core_choice_count; i++) {
@@ -4397,6 +4443,13 @@ static void handle_core_picker(void) {
             picker_rows_build();
             total = picker_rows_n;
             picker_cursor_to(t);
+        } else if (t == PR_MANUAL) {
+            if (lnr_readable_manual(picker_manual) && access(EBOOK_BIN, F_OK) == 0) {
+                request_standalone_launch(EBOOK_BIN, picker_manual);
+            } else {
+                ui_toast_show(LNR_TEXT("Manual no disponible","Manual unavailable"));
+            }
+            core_picker_active = false;
         } else if (t == PR_EXT_TOGGLE) {
             ext_filter_set_enabled(extf_folder, !ext_filter_get_enabled(extf_folder));
             extf_dirty = true;
@@ -4722,6 +4775,15 @@ static void handle_settings_menu(void) {
             lnr_media = (lnr_media + delta + LNR_ART_COUNT) % LNR_ART_COUNT;
             lnr_art_reset();
             break;
+        case RT_CHOICE:
+            /* A single left/right tap cycles one option. Holding a direction
+             * should not undo the change before the user releases the key. */
+            if (input_was_pressed(right ? FROG_BTN_RIGHT : FROG_BTN_LEFT) ||
+                input_was_pressed(FROG_BTN_A)) {
+                if (r->val == &settings_explore_layout) systems_view_step(delta);
+                else *r->val = (*r->val + delta + r->rmax + 1) % (r->rmax + 1);
+            }
+            break;
         case RT_ROM_SOURCE:
             if (!otg_roms_available()) break;
             lnr_listing_dirty = 1;
@@ -4812,7 +4874,7 @@ static void handle_settings_menu(void) {
     if (input_was_pressed(FROG_BTN_A) &&
         settings_rows[settings_menu_idx].type == RT_RTC_TIME) {
         rtc_begin_edit();
-        ui_toast_show(LNR_TEXT("Cruceta para editar. A guarda y B cancela","Left/Right select; Up/Down adjust; A save; B cancel"));
+        ui_toast_show(LNR_TEXT("Cruceta para editar. (A) guarda y (B) cancela","D-pad to edit. (A) saves and (B) cancels"));
         return;
     }
     if (input_was_pressed(FROG_BTN_A) &&
@@ -5106,7 +5168,7 @@ static void render_switch_home(uint16_t *fb) {
                    (SCREEN_WIDTH - label_w) / 2, 343 * scale,
                    labels[switch_home_index], COLOR_TEXT);
     font_draw_text(fb, SCREEN_WIDTH, SCREEN_HEIGHT, 12 * scale,
-                   SCREEN_HEIGHT - 30 * scale, "A  Select", COLOR_TEXT);
+                   SCREEN_HEIGHT - 30 * scale, LNR_TEXT("(A) Elegir","(A) Select"), COLOR_TEXT);
     render_battery_colors(fb, frogui_battery_pct(),
         render_theme_colour(RENDER_COLOUR_HEADER_BACKGROUND, COLOR_BG),
         render_theme_colour(RENDER_COLOUR_HEADER, COLOR_HEADER));
@@ -5317,36 +5379,6 @@ static void fit_system_label(const char *source, char *dest, size_t size, int ma
     }
 }
 
-static int split_system_label(const char *source, char *first, size_t first_size,
-                              char *second, size_t second_size, int max_width) {
-    snprintf(first, first_size, "%s", source);
-    second[0] = '\0';
-    if (font_measure_text(first) <= max_width) return 1;
-
-    const char *best = NULL;
-    int best_width_delta = SCREEN_WIDTH;
-    for (const char *space = strchr(source, ' '); space; space = strchr(space + 1, ' ')) {
-        char left[96], right[96];
-        size_t left_len = (size_t)(space - source);
-        snprintf(left, sizeof left, "%.*s", (int)left_len, source);
-        snprintf(right, sizeof right, "%s", space + 1);
-        int left_width = font_measure_text(left), right_width = font_measure_text(right);
-        if (left_width <= max_width && right_width <= max_width) {
-            int delta = left_width > right_width ? left_width - right_width : right_width - left_width;
-            if (delta < best_width_delta) {
-                best = space;
-                best_width_delta = delta;
-            }
-        }
-    }
-    if (!best) {
-        return 0;
-    }
-    snprintf(first, first_size, "%.*s", (int)(best - source), source);
-    snprintf(second, second_size, "%s", best + 1);
-    return 2;
-}
-
 static void draw_system_label_marquee(uint16_t *fb, const char *text, int x,
                                       int y, int w, int h, uint16_t color) {
     long long now = monotonic_ms();
@@ -5379,7 +5411,7 @@ static void draw_system_label_marquee(uint16_t *fb, const char *text, int x,
 }
 
 static int system_grid_marquee_active(void) {
-    if (!icon_system_view() || selected_index < 0 || selected_index >= entry_count)
+    if (lnr_active() || !icon_system_view() || selected_index < 0 || selected_index >= entry_count)
         return 0;
     int cell_w = (SCREEN_WIDTH - PADDING * 2 - UI_S(8) * 3) / 4;
     return font_measure_text(system_display_name(entries[selected_index].name)) >
@@ -5447,28 +5479,38 @@ static void render_system_carousel(uint16_t *fb) {
 #define SYSTEM_ICON_MAX_W   160
 #define SYSTEM_ICON_MAX_H   160
 typedef struct {
-    char path[512];
+    char folder[256];
     uint16_t *pixels;
     uint8_t *alpha;
     int width, height;
-    uint8_t bright;
+    uint8_t bright, dark;
     unsigned used;
 } SystemIcon;
 static SystemIcon system_icons[SYSTEM_ICON_CACHE_N];
 static unsigned system_icon_clock;
 static int system_icon_pack = -1;
-#define SYSTEM_ICON_MISSING_N 32
-static char system_icon_missing[SYSTEM_ICON_MISSING_N][512];
-static int system_icon_missing_count;
 
-static SystemIcon *system_icon_cached(const char *path) {
-    for (int i = 0; i < SYSTEM_ICON_CACHE_N; i++)
-        if (system_icons[i].pixels && strcmp(system_icons[i].path, path) == 0)
+static void system_icons_reset(void) {
+    for (int i = 0; i < SYSTEM_ICON_CACHE_N; i++) {
+        free(system_icons[i].pixels);
+        free(system_icons[i].alpha);
+    }
+    memset(system_icons, 0, sizeof system_icons);
+    system_icon_pack = settings_icon_pack_idx;
+    system_icon_clock = 0;
+}
+
+/* Index misses as well as hits by the original folder. Redrawing a grid
+ * must never probe the SD again because a pack is incomplete or damaged. */
+static SystemIcon *system_icon_cached(const char *folder) {
+    if (system_icon_pack != settings_icon_pack_idx) system_icons_reset();
+    for (int i = 0; i < SYSTEM_ICON_CACHE_N; ++i)
+        if (system_icons[i].used && !strcmp(system_icons[i].folder, folder))
             return &system_icons[i];
     return NULL;
 }
 
-static const char *system_icon_path(const char *folder, char *path, size_t size) {
+static const char *system_icon_key(const char *folder) {
     if (!folder || !*folder) return NULL;
     const char *key = folder;
     if (strcmp(folder, FAVOURITES_ENTRY_NAME) == 0) key = "favourites";
@@ -5483,70 +5525,63 @@ static const char *system_icon_path(const char *folder, char *path, size_t size)
     /* Master System is stored as SMS on some cards, while the icon packs use
      * the shared Game Gear/Master System artwork key (gg). */
     else if (strcasecmp(folder, "sms") == 0) key = "gg";
-    int use_icon_pack = settings_icon_pack_idx > 0 && settings_icon_pack_idx < icon_pack_count;
-    if (use_icon_pack)
-        snprintf(path, size, BANNER_DIR "/icon-packs/%s/%s.png",
-                 icon_pack_files[settings_icon_pack_idx], key);
-    else
-        snprintf(path, size, BANNER_DIR "/system-icons/%s.png", key);
-    if (system_icon_cached(path)) return path;
-    int pack_icon_missing = 0;
-    if (use_icon_pack)
-        for (int i = 0; i < system_icon_missing_count; i++)
-            if (strcmp(system_icon_missing[i], path) == 0) {
-                pack_icon_missing = 1;
-                break;
-            }
-    if (use_icon_pack && (pack_icon_missing || access(path, R_OK) != 0)) {
-        if (!pack_icon_missing && system_icon_missing_count < SYSTEM_ICON_MISSING_N) {
-            strncpy(system_icon_missing[system_icon_missing_count], path, 511);
-            system_icon_missing[system_icon_missing_count][511] = '\0';
-            system_icon_missing_count++;
-        }
-        snprintf(path, size, BANNER_DIR "/system-icons/%s.png", key);
-        if (system_icon_cached(path)) return path;
-    }
-    for (int i = 0; i < system_icon_missing_count; i++)
-        if (strcmp(system_icon_missing[i], path) == 0) return NULL;
-    if (access(path, R_OK) == 0) return path;
-    if (system_icon_missing_count < SYSTEM_ICON_MISSING_N) {
-        strncpy(system_icon_missing[system_icon_missing_count], path, 511);
-        system_icon_missing[system_icon_missing_count][511] = '\0';
-        system_icon_missing_count++;
-    }
-    return NULL;
+    return key;
+}
+
+static unsigned char *system_icon_decode(const char *key, int pack, int *w, int *h) {
+    char path[512];
+    int written = pack
+        ? snprintf(path,sizeof path,BANNER_DIR "/icon-packs/%s/%s.png",icon_pack_files[pack],key)
+        : snprintf(path,sizeof path,BANNER_DIR "/system-icons/%s.png",key);
+    if (written < 0 || written >= (int)sizeof path) return NULL;
+    FILE *fp = fopen(path, "rb");
+    if (!fp) return NULL;
+    int ch;
+    unsigned char *rgba = NULL;
+    if (stbi_info_from_file(fp,w,h,&ch) && *w > 0 && *h > 0 &&
+        *w <= 8192 && *h <= 8192 && *w <= (2 * 1024 * 1024) / *h)
+        rgba = stbi_load_from_file(fp,w,h,&ch,4);
+    fclose(fp);
+    return rgba;
+}
+
+static unsigned char *system_icon_from_pack(const char *key, int *w, int *h) {
+    unsigned char *rgba = NULL;
+    if (settings_icon_pack_idx > 0 && settings_icon_pack_idx < icon_pack_count)
+        rgba = system_icon_decode(key,settings_icon_pack_idx,w,h);
+    return rgba ? rgba : system_icon_decode(key,0,w,h);
 }
 
 static SystemIcon *system_icon_get(const char *folder) {
-    if (system_icon_pack != settings_icon_pack_idx) {
-        for (int i = 0; i < SYSTEM_ICON_CACHE_N; i++) {
-            free(system_icons[i].pixels);
-            free(system_icons[i].alpha);
-            memset(&system_icons[i], 0, sizeof system_icons[i]);
-        }
-        system_icon_missing_count = 0;
-        system_icon_pack = settings_icon_pack_idx;
-    }
-    char path[512];
-    if (!system_icon_path(folder, path, sizeof path)) return NULL;
-    system_icon_clock++;
-    SystemIcon *cached = system_icon_cached(path);
+    if (!folder || !*folder) return NULL;
+    SystemIcon *cached = system_icon_cached(folder);
     if (cached) {
-        cached->used = system_icon_clock;
-        return cached;
+        cached->used = ++system_icon_clock;
+        return cached->pixels ? cached : NULL;
     }
 
-    int victim = 0;
+    SystemIcon *slot = &system_icons[0];
     for (int i = 1; i < SYSTEM_ICON_CACHE_N; i++)
-        if (!system_icons[i].pixels || system_icons[i].used < system_icons[victim].used)
-            victim = i;
+        if (system_icons[i].used < slot->used) slot = &system_icons[i];
+    free(slot->pixels);
+    free(slot->alpha);
+    memset(slot,0,sizeof *slot);
+    snprintf(slot->folder,sizeof slot->folder,"%s",folder);
+    slot->used = ++system_icon_clock;
 
-    int sw, sh, channels;
-    unsigned char *rgba = stbi_load(path, &sw, &sh, &channels, 4);
-    if (!rgba || sw <= 0 || sh <= 0) {
-        if (rgba) stbi_image_free(rgba);
-        return NULL;
+    int sw, sh;
+    const char *key = system_icon_key(folder);
+    unsigned char *rgba = system_icon_from_pack(key,&sw,&sh);
+    /* A user-provided exact icon wins over these stock-pack equivalents. */
+    if (!rgba) {
+        const char *alias = NULL;
+        if (!strcasecmp(key,"sfc")) alias = "snes";
+        else if (!strcasecmp(key,"fc")) alias = "nes";
+        else if (!strcasecmp(key,"c64v")) alias = "c64";
+        else if (!strcasecmp(key,"fbneo")) alias = "arcade";
+        if (alias) rgba = system_icon_from_pack(alias,&sw,&sh);
     }
+    if (!rgba) return NULL;
     int dw = sw, dh = sh;
     if (dw > SYSTEM_ICON_MAX_W) { dh = dh * SYSTEM_ICON_MAX_W / dw; dw = SYSTEM_ICON_MAX_W; }
     if (dh > SYSTEM_ICON_MAX_H) { dw = dw * SYSTEM_ICON_MAX_H / dh; dh = SYSTEM_ICON_MAX_H; }
@@ -5558,7 +5593,7 @@ static SystemIcon *system_icon_get(const char *folder) {
         free(pixels); free(alpha); stbi_image_free(rgba); return NULL;
     }
     unsigned visible_pixels = 0;
-    unsigned bright_pixels = 0;
+    unsigned bright_pixels = 0, dark_pixels = 0;
     for (int y = 0; y < dh; y++) {
         int sy = y * sh / dh;
         for (int x = 0; x < dw; x++) {
@@ -5575,23 +5610,61 @@ static SystemIcon *system_icon_get(const char *folder) {
                 unsigned luma = (299u * p[0] + 587u * p[1] + 114u * p[2]) / 1000u;
                 visible_pixels++;
                 if (luma >= 184) bright_pixels++;
+                if (luma < 52) dark_pixels++;
             }
         }
     }
     stbi_image_free(rgba);
 
-    free(system_icons[victim].pixels);
-    free(system_icons[victim].alpha);
-    system_icons[victim].pixels = pixels;
-    system_icons[victim].alpha = alpha;
-    system_icons[victim].width = dw;
-    system_icons[victim].height = dh;
-    system_icons[victim].bright = visible_pixels > 0 &&
-                                  bright_pixels * 100u >= visible_pixels * 60u;
-    system_icons[victim].used = system_icon_clock;
-    strncpy(system_icons[victim].path, path, sizeof system_icons[victim].path - 1);
-    system_icons[victim].path[sizeof system_icons[victim].path - 1] = '\0';
-    return &system_icons[victim];
+    slot->pixels = pixels;
+    slot->alpha = alpha;
+    slot->width = dw;
+    slot->height = dh;
+    slot->bright = visible_pixels && bright_pixels * 100u >= visible_pixels * 60u;
+    slot->dark = visible_pixels && dark_pixels * 100u >= visible_pixels * 90u;
+    return slot;
+}
+
+/* An uncached list icon waits through fast d-pad repeats. The grid borrows
+ * at most eight entries from the twelve-slot LRU and decodes one per frame,
+ * selected first. A pending request wakes the idle compositor without input. */
+static int icon_pending;
+static long long icon_now, icon_due;
+static int lnr_system_icon_tick(long long now) {
+    static int last = -1, layout = -1;
+    icon_now = now;
+    if (!lnr_active() || !explore_layout_available() || settings_menu_active ||
+        core_picker_active || search_kbd_active || viewing_info || remap_wizard_active ||
+        horizontal_system_view() || !entry_count) {
+        icon_pending = 0;
+        last = -1;
+    } else if (last != selected_index || layout != settings_explore_layout) {
+        last = selected_index;
+        layout = settings_explore_layout;
+        icon_due = now + (layout == STYLE_SYSTEM ? 0 : 120);
+        icon_pending = 0;
+    }
+    return icon_pending && now >= icon_due;
+}
+
+static void lnr_system_icons(LnrList *v) {
+    int load = icon_now >= icon_due;
+    icon_pending = 0;
+    for (int i = 0; i < (v->grid ? LNR_ITEMS : 1); ++i) {
+        int row = (v->current - v->first + i) % LNR_ITEMS;
+        int idx = v->first + row;
+        if (idx >= v->count || !entries[idx].is_dir) continue;
+        const char *name = entries[idx].name;
+        if (!system_icon_cached(name)) {
+            if (!load) { icon_pending = 1; continue; }
+            load = 0;
+        }
+        SystemIcon *icon = system_icon_get(name);
+        if (!icon) continue;
+        v->icons[row] = (Thumbnail){icon->pixels,icon->alpha,icon->width,icon->height};
+        if (icon->dark) v->dark_icons |= 1u << row;
+        if (!v->grid) v->image = &v->icons[row];
+    }
 }
 
 static void system_icon_draw(uint16_t *fb, const SystemIcon *icon,
@@ -5669,7 +5742,7 @@ static void render_system_grid(uint16_t *fb) {
         int max_label_w = cell_w - UI_S(12);
         int label_lines = active && font_measure_text(shown) > max_label_w
                         ? 0
-                        : split_system_label(shown, label, sizeof label,
+                        : lnr_view_split_label(shown, label, sizeof label,
                                              label_second, sizeof label_second,
                                              max_label_w);
         if (!active && label_lines == 0) {
@@ -6058,16 +6131,22 @@ static void handle_input(void) {
         return;
     }
 
-    if ((input_was_pressed(FROG_BTN_L2) ||
+    /* In Retrowave the root is the systems selector, regardless of the
+     * highlighted row. In game folders Y continues to manage favourites. */
+    if (explore_layout_available() &&
+        (input_was_pressed(FROG_BTN_L2) ||
          (input_was_pressed(FROG_BTN_Y) &&
-          (selected_index >= entry_count || entries[selected_index].is_dir))) &&
-        explore_layout_available()) {
-        const char *const layout_names[] = {
-            LNR_TEXT("Lista vertical","Vertical list"), LNR_TEXT("Carrusel horizontal","Horizontal carousel"), LNR_TEXT("Rejilla de sistemas","System grid")
-        };
-        settings_explore_layout = (settings_explore_layout + 1) % 3;
-        settings_save_file();
-        ui_toast_show(layout_names[settings_explore_layout]);
+          (lnr_active() || selected_index < 0 || selected_index >= entry_count ||
+           entries[selected_index].is_dir)))) {
+        systems_view_step(1);
+        int visible = lnr_active() ? LNR_ITEMS : VISIBLE_ENTRIES;
+        scroll_offset = settings_explore_layout == STYLE_VERTICAL && selected_index >= visible
+                      ? selected_index - visible + 1 : 0;
+        /* Persist the layout without touching brightness, volume, or
+         * flushing unrelated mount points on every shortcut press. */
+        if (!settings_write_config())
+            ui_toast_show(LNR_TEXT("No se pudo guardar la vista","Could not save layout"));
+        else if (!lnr_active()) ui_toast_show(lnr_layout_label());
         return;
     }
 
@@ -6087,7 +6166,7 @@ static void handle_input(void) {
     bool select_action = select_pending && !input_is_pressed(FROG_BTN_SELECT);
     if (select_action) select_pending = false;
     if (select_action && !viewing_recents && !viewing_favourites && !viewing_search &&
-        selected_index < entry_count &&
+        selected_index >= 0 && selected_index < entry_count &&
         strcmp(entries[selected_index].name, SETTINGS_ENTRY_NAME) != 0 &&
         strcmp(entries[selected_index].name, RECENTS_ENTRY_NAME) != 0 &&
         strcmp(entries[selected_index].name, FAVOURITES_ENTRY_NAME) != 0) {
@@ -6114,7 +6193,12 @@ static void handle_input(void) {
          * section when needed. */
         extf_cores_open = true;
         extf_exts_open = false;
-        core_picker_idx += 1;                    /* +1: ">> Cores" header row */
+        picker_manual[0] = 0;
+        if (!entries[selected_index].is_dir && !viewing_apps && !apps_browsing &&
+            strlen(current_path) + strlen(entries[selected_index].name) + 1 < sizeof core_picker_key &&
+            access(EBOOK_BIN, F_OK) == 0)
+            lnr_game_manual(ROMS_PATH, core_picker_key, picker_manual, sizeof picker_manual);
+        core_picker_idx = picker_manual[0] ? 0 : core_picker_idx + 1;
         core_picker_scroll = 0;
         if (core_picker_idx >= PICKER_ROWS)
             core_picker_scroll = core_picker_idx - PICKER_ROWS + 1;
@@ -6145,6 +6229,7 @@ static void handle_input(void) {
             }
         }
         extf_dirty = false;
+        picker_rows_build();  /* correct from the very first frame */
         core_picker_active = true;
         return;
     }
@@ -6422,7 +6507,7 @@ static void handle_input(void) {
                 if (selected_index < scroll_offset) scroll_offset = selected_index;
             }
         }
-        if (input_repeat(FROG_BTN_RIGHT)) {
+        if (input_repeat(FROG_BTN_RIGHT) && entry_count > 0) {
             if (switcher) {
                 if (selected_index < entry_count-1) selected_index++;
             } else {
@@ -6835,6 +6920,11 @@ void retro_init(void) {
 }
 
 void retro_deinit(void) {
+    for (int i=0; i<2; ++i) {
+        if (battery_fd[i] >= 0) close(battery_fd[i]);
+        battery_fd[i] = -1;
+    }
+    g_batt_poll_due = 0;
     for (int i = 0; i < 8; i++) {
         free_thumbnail_copy(&catos_home_normal[i]);
         catos_home_normal_loaded[i] = false;
@@ -6844,14 +6934,8 @@ void retro_deinit(void) {
     banner_prefetch_clear();
     prefetch_last_bg = prefetch_last_wp = prefetch_last_wpfit = -1;
     prefetch_last_pack = prefetch_last_dim = prefetch_last_theme = prefetch_last_renderer = -1;
-    for (int i = 0; i < SYSTEM_ICON_CACHE_N; i++) {
-        free(system_icons[i].pixels);
-        free(system_icons[i].alpha);
-        system_icons[i].pixels = NULL;
-        system_icons[i].alpha = NULL;
-    }
-    system_icon_pack = -1;
-    system_icon_missing_count = 0;
+    system_icons_reset();
+    icon_pending = 0;
     lnr_art_reset();
     lnr_view_release();
     font_shutdown();
@@ -6999,16 +7083,21 @@ static void render_remap_wizard(void) {
 }
 
 static void render_core_picker(int selected_pill_y) {
-    if (banner_is_loaded())
-        banner_render(framebuffer);
-    else
-        render_clear_screen(framebuffer);
-    render_header(framebuffer, tr("header.select_core"));
-
+    int lnr = lnr_active();
+    LnrPicker v = {0};
+    v.title = picker_manual[0] ? LNR_TEXT("Manual y núcleos","Manual and cores") : tr("header.select_core");
+    v.subject = core_picker_title;
+    v.current = core_picker_idx;
+    v.total = picker_rows_n;
+    v.first = core_picker_scroll;
     int y = START_Y;
-    /* subtitle: which game/folder we're overriding */
-    font_draw_text(framebuffer, SCREEN_WIDTH, SCREEN_HEIGHT, PADDING, y, core_picker_title, COLOR_TEXT);
-    y += ITEM_HEIGHT;
+    if (!lnr) {
+        if (banner_is_loaded()) banner_render(framebuffer);
+        else render_clear_screen(framebuffer);
+        render_header(framebuffer, v.title);
+        font_draw_text(framebuffer, SCREEN_WIDTH, SCREEN_HEIGHT, PADDING, y, core_picker_title, COLOR_TEXT);
+        y += ITEM_HEIGHT;
+    }
 
     /* Draw the window of rows [scroll, scroll+PICKER_ROWS). Section headers
      * draw like Settings dividers but stay selectable: the pillbox cursor
@@ -7020,6 +7109,9 @@ static void render_core_picker(int selected_pill_y) {
         const PickerRow *r = &picker_rows_buf[idx];
         char line[96];
         switch (r->type) {
+        case PR_MANUAL:
+            snprintf(line, sizeof line, "%s", LNR_TEXT("Consultar manual","View manual"));
+            break;
         case PR_CORE_HDR:
             snprintf(line, sizeof(line), ">> %s", tr("picker.cores"));
             break;
@@ -7058,6 +7150,12 @@ static void render_core_picker(int selected_pill_y) {
             line[0] = '\0';
             break;
         }
+        if (lnr) {
+            snprintf(v.lines[i], sizeof v.lines[i], "%s", line);
+            if (r->type == PR_CORE_HDR || r->type == PR_EXT_HDR)
+                v.sections |= 1u << i;
+            continue;
+        }
         int ry = y + i * ITEM_HEIGHT;
         if (r->type == PR_CORE_HDR || r->type == PR_EXT_HDR) {
             /* headers: accent color; pillbox when the cursor is on them */
@@ -7071,6 +7169,11 @@ static void render_core_picker(int selected_pill_y) {
         } else {
             font_draw_text(framebuffer, SCREEN_WIDTH, SCREEN_HEIGHT, PADDING, ry, line, COLOR_TEXT);
         }
+    }
+    if (lnr) {
+        lnr_view_picker(framebuffer, &v);
+        lnr_draw_battery();
+        return;
     }
     render_scroll_indicator(framebuffer, total, core_picker_idx, PICKER_ROWS);
     render_legend(framebuffer, LEGEND_X_NONE, 0, 0);
@@ -7206,7 +7309,7 @@ static void render_port_error(void) {
                        caption, white, 1);
     }
     font_draw_text(framebuffer, SCREEN_WIDTH, SCREEN_HEIGHT,
-                   x + UI_S(18), y + h - UI_S(38), LNR_TEXT("Pulsa A o B para volver","Press A or B to return"), white);
+                   x + UI_S(18), y + h - UI_S(38), LNR_TEXT("Pulsa (A) o (B) para volver","Press (A) or (B) to return"), white);
 }
 
 static void render_theme_page_background(void) {
@@ -7555,13 +7658,18 @@ void retro_run(void) {
      * polling to 60Hz. A short sleep keeps the idle loop cheap while still
      * sampling input at roughly 1kHz. Search/picker/remap overlays remain
      * continuously drawn for now. */
-    int lnr_art_redraw = lnr_art_tick((uint64_t)monotonic_ms());
+    long long frame_ms = monotonic_ms();
+    battery_poll(frame_ms);
+    int lnr_art_redraw = lnr_art_tick((uint64_t)frame_ms);
+    int icon_redraw = lnr_system_icon_tick(frame_ms);
     int can_skip_idle = !(search_kbd_active || extf_kbd_active || core_picker_active ||
                           remap_wizard_active);
     int redraw = 1;
     if (can_skip_idle) {
         static unsigned last_sig = 0; static int first = 1;
         unsigned sig = 5381u;
+        sig = sig*33u + (unsigned)(g_batt_pct + 1);
+        sig = sig*33u + (unsigned)g_batt_charging;
         sig = sig*33u + (unsigned)ui_toast_frames;
         sig = sig*33u + (unsigned)view_transition_frame;
         /* Include modal state in the presentation signature.  Without this,
@@ -7626,7 +7734,7 @@ void retro_run(void) {
                  ui_toast_frames > 0 || usb_mode_confirm_active || usb_mode_initiated_active;
         last_sig = sig; first = 0;
     }
-    if (!redraw && !lnr_art_redraw) {
+    if (!redraw && !lnr_art_redraw && !icon_redraw) {
         /* Catch cubevol's asynchronous charging repaint within roughly one
          * display frame. The mmap and geometry stay cached. */
         static unsigned fb1_idle_ticks = 0;
@@ -7676,7 +7784,7 @@ void retro_run(void) {
     } else {
         /* Keep calling banner_render while a banner is being built in row
          * batches; otherwise the first pending batch would never advance. */
-        if (!lnr_active() || horizontal_system_view() || icon_system_view() || viewing_activity || browser_grid_view()) {
+        if (!lnr_active() || horizontal_system_view() || viewing_activity || browser_grid_view()) {
             if (banner_is_loaded() || banner_is_animating()) banner_render(framebuffer);
             else render_clear_screen(framebuffer);
         }
@@ -7684,14 +7792,14 @@ void retro_run(void) {
             int count=switch_home_item_count();
             if(switch_home_index>=count) switch_home_index=0;
             lnr_view_home(framebuffer,switch_home_index,count,switch_home_has_reboot());
-            render_battery(framebuffer,frogui_battery_pct());
+            lnr_draw_battery();
         } else if (switch_home_view()) {
             render_switch_home(framebuffer);
             if (settings_horizontal_active())
                 render_lnr_home_badge(framebuffer);
         } else if (horizontal_system_view()) {
             render_system_carousel(framebuffer);
-        } else if (icon_system_view()) {
+        } else if (icon_system_view() && !lnr_active()) {
             render_system_grid(framebuffer);
         } else if (browser_grid_view()) {
             render_browser_grid(framebuffer);
@@ -7767,7 +7875,7 @@ void retro_run(void) {
             strcmp(entries[selected_index].name, FAVOURITES_ENTRY_NAME) != 0) {
             char fp[1024];
             snprintf(fp, sizeof fp, "%s/%s", current_path, entries[selected_index].name);
-            render_boxart_panel(framebuffer, fp, entries[selected_index].name);
+            render_boxart_panel(framebuffer, fp);
         }
 
         else lnr_art_leave();

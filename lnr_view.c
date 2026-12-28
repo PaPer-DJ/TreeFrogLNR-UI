@@ -1,5 +1,6 @@
 /* Retrowave LNR. Native RGB565 primitives, drawn on the UI thread. */
 #include "lnr_view.h"
+#include "lnr_art.h"
 #include "font.h"
 #include "render.h"
 #include "common/i18n.h"
@@ -174,7 +175,7 @@ void lnr_view_fit(uint16_t *fb,const char *s,int x,int cy,int room,int size,
 static void fit(const char *s,int x,int y,int room,int size,C color,int align) {
     lnr_view_fit(f,s,x,y,room,size,rgb(color),align);
 }
-static void start(uint16_t *fb,int home,const char *heading) {
+static void start(uint16_t *fb,int home,const char *heading,const char *detail) {
     W=SCREEN_WIDTH;
     size_t bytes=(size_t)W*H*sizeof *f;
     if (background_width != W) lnr_view_release();
@@ -198,7 +199,7 @@ static void start(uint16_t *fb,int home,const char *heading) {
         rect(end+20,21,2,24,0x504576);
         fit(heading,end+40,33,W-end-304,19,ICE,0);
     }
-    label(W-26,45,"BETA 2",16,TEXT,2);
+    label(W-26,45,detail?detail:"BETA 3",16,TEXT,2);
     rect(0,433,W,47,0x07071f);
     rect(0,433,W,1,0x473467);
 }
@@ -218,7 +219,7 @@ void lnr_view_home(uint16_t *fb,int current,int count,int reboot) {
         LOC("Ajustes","Settings"),reboot?LOC("Reiniciar","Restart"):LOC("Apagar","Shut down"),
         LOC("Apagar","Shut down") };
     int icons[] = {4,6,7,8,10,5,reboot?11:12,12};
-    start(fb,1,NULL);
+    start(fb,1,NULL,NULL);
     int page=current/4, num=count-page*4;
     if (num>4) num=4;
     int gap=14,bw=(W-54-3*gap)/4;
@@ -242,7 +243,7 @@ void lnr_view_home(uint16_t *fb,int current,int count,int reboot) {
 }
 
 void lnr_view_options(uint16_t *fb,const LnrOptions *v) {
-    start(fb,0,LOC("AJUSTES","SETTINGS"));
+    start(fb,0,LOC("AJUSTES","SETTINGS"),NULL);
     int wide=W>640,vert=wide?284:222,sz=wide?23:19,l=wide?24:14,r=W-l;
     panel(l,vert-8,75,342,0x100f30);
     panel(vert+5,r,75,342,0x0b0b27);
@@ -293,54 +294,120 @@ void lnr_view_options(uint16_t *fb,const LnrOptions *v) {
     if(v->inside && v->rows[v->cursor-v->start].editable && !v->edit_time) {
         chevron(31,457,-1,CYA);chevron(50,457,1,CYA);
         label(70,457,LOC("Cambiar","Change"),19,ICE,0);
-    } else button(24,"A",v->edit_time?LOC("Guardar","Save"):LOC("Elegir","Select"),CYA);
+    } else if(!v->inside || v->rows[v->cursor-v->start].enabled)
+        button(24,"A",v->edit_time?LOC("Guardar","Save"):LOC("Elegir","Select"),CYA);
     back();
     scale(100);
 }
 
-void lnr_view_list(uint16_t *fb,const LnrList *v) {
-    start(fb,0,v->title);
-    int wide=W>640,vert=wide?500:357,l=wide?24:14,r=W-l,sz=wide?22:20;
-    int right=v->split?vert-8:r;
-    panel(l,right,75,342,0x100f30);
-    if (!v->count)
-        fit(LOC("No hay elementos","No items"),l+25,235,right-l-50,sz,TEXT,1);
+int lnr_view_split_label(const char *source, char *first, size_t first_size,
+                              char *second, size_t second_size, int max_width) {
+    if (strlen(source) >= first_size || strlen(source) >= second_size) return 0;
+    snprintf(first, first_size, "%s", source);
+    second[0] = '\0';
+    if (font_measure_text(first) <= max_width) return 1;
+
+    const char *best = NULL;
+    int best_width_delta = SCREEN_WIDTH;
+    for (const char *space = strchr(source, ' '); space; space = strchr(space + 1, ' ')) {
+        char left[96], right[96];
+        size_t left_len = (size_t)(space - source);
+        snprintf(left, sizeof left, "%.*s", (int)left_len, source);
+        snprintf(right, sizeof right, "%s", space + 1);
+        int left_width = font_measure_text(left), right_width = font_measure_text(right);
+        if (left_width <= max_width && right_width <= max_width) {
+            int delta = left_width > right_width ? left_width - right_width : right_width - left_width;
+            if (delta < best_width_delta) {
+                best = space;
+                best_width_delta = delta;
+            }
+        }
+    }
+    if (!best) {
+        return 0;
+    }
+    snprintf(first, first_size, "%.*s", (int)(best - source), source);
+    snprintf(second, second_size, "%s", best + 1);
+    return 2;
+}
+
+/* Both systems layouts borrow the same tiny icon cache. A pale background
+ * keeps monochrome black packs visible against the dark Retrowave panels. */
+static void systems_grid(const LnrList *v,int l,int r) {
+    int gap=12,bw=(r-l-3*gap)/4;
     for(int i=0;i<LNR_ITEMS && i+v->first<v->count;i++) {
-        int y=103+i*41, on=v->first+i==v->current;
-        C color=on?INK:ICE;
-        if(on) slab(l+8,y-19,right-l-16,38,5,CYA);
-        int left=l+21;
-        if(v->dirs&(1u<<i)) {
-            icon(9,left+11,y,1,on?INK:LIGHT,0);
-            left+=37;
+        int x=l+(i%4)*(bw+gap), y=75+(i/4)*177, on=v->first+i==v->current;
+        C bg=on?0x241344:0x100f30;
+        if(on) slab(x+3,y+4,bw,165,10,PINK);
+        slab(x,y,bw,165,10,on?CYA:0x514171);
+        slab(x+2,y+2,bw-4,161,9,bg);
+        /* Leave room for distinguishing suffixes such as CPS-2/CPS-3.
+         * Use two balanced lines instead of scrolling an idle grid. */
+        int size=W>640?20:17, room=bw-14;
+        int split=0;
+        char line1[96],line2[96];
+        if(width(v->rows[i],size)>room) {
+            size=W>640?17:15;
+            scale((size*100+13)/26);
+            split=lnr_view_split_label(v->rows[i],line1,sizeof line1,line2,sizeof line2,room)==2;
         }
-        if(v->stars&(1u<<i)) {
-            icon(6,left+11,y,1,on?INK:0xffbb4a,0);
-            left+=35;
+        int image_h=split?99:110;
+        if(v->dark_icons&(1u<<i)) slab(x+8,y+7,bw-16,image_h+6,7,TEXT);
+        if(v->icons[i].data)
+            render_thumbnail_contained(f,&v->icons[i],x+11,y+10,bw-22,image_h);
+        else icon(4,x+bw/2,y+10+image_h/2,2,on?CYA:LIGHT,bg);
+        C fg=on?CYA:ICE;
+        if(split) {
+            fit(line1,x+7,y+126,room,size,fg,1);
+            fit(line2,x+7,y+147,room,size,fg,1);
+        } else fit(v->rows[i],x+7,y+142,room,size,fg,1);
+    }
+}
+
+void lnr_view_list(uint16_t *fb,const LnrList *v) {
+    char counter[40];
+    snprintf(counter,sizeof counter,"%d / %d",v->count?v->current+1:0,v->count);
+    start(fb,0,v->title,counter);
+    int wide=W>640,l=wide?24:14,r=W-l,sz=wide?22:20;
+    int x=r-(wide?LNR_PREVIEW_W+12:288);
+    int right=v->split?x-13:r;
+    if(v->grid && v->count) systems_grid(v,l,r);
+    else {
+        panel(l,right,75,342,0x100f30);
+        if (!v->count)
+            fit(LOC("No hay elementos","No items"),l+25,235,right-l-50,sz,TEXT,1);
+        for(int i=0;i<LNR_ITEMS && i+v->first<v->count;i++) {
+            int y=103+i*41, on=v->first+i==v->current;
+            C color=on?INK:ICE;
+            if(on) slab(l+8,y-19,right-l-16,38,5,CYA);
+            int left=l+21;
+            if(v->dirs&(1u<<i)) {
+                icon(9,left+11,y,1,on?INK:LIGHT,0);
+                left+=37;
+            }
+            if(v->stars&(1u<<i)) {
+                icon(6,left+11,y,1,on?INK:0xffbb4a,0);
+                left+=35;
+            }
+            fit(v->rows[i],left,y,right-left-20,sz,color,0);
         }
-        fit(v->rows[i],left,y,right-left-20,sz,color,0);
-    }
-    if(v->count>LNR_ITEMS) {
-        int size=320*LNR_ITEMS/v->count;
-        if(size<7)size=7;
-        rect(right-6,86,2,320,0x514171);
-        rect(right-6,86+(320-size)*v->first/(v->count-LNR_ITEMS),2,size,PINK);
-    }
-    if(v->split) {
-        int x=vert+5;
-        panel(x,r,75,342,0x0b0b27);
-        fit(v->source,x+12,103,r-x-24,18,CYA,1);
-        if(v->image) render_thumbnail_contained(f,v->image,x+11,126,r-x-22,212);
-        else if(v->missing) fit(LOC("Sin imagen","No image"),x+12,232,r-x-24,18,LIGHT,1);
-        fit(v->caption,x+12,360,r-x-24,wide?20:18,ICE,1);
-        char counter[40];
-        snprintf(counter,sizeof counter,"%d / %d",v->current+1,v->count);
-        fit(counter,x+10,391,r-x-20,17,LIGHT,1);
+        if(v->count>LNR_ITEMS) {
+            int size=320*LNR_ITEMS/v->count;
+            if(size<7)size=7;
+            rect(right-6,86,2,320,0x514171);
+            rect(right-6,86+(320-size)*v->first/(v->count-LNR_ITEMS),2,size,PINK);
+        }
+        if(v->split) {
+            panel(x,r,75,342,v->dark_icons?TEXT:0x0b0b27);
+            if(v->image) render_thumbnail_contained(f,v->image,x+6,81,r-x-12,LNR_PREVIEW_H);
+            else if(v->root && !v->game) icon(4,(x+r)/2,246,4,LIGHT,0x0b0b27);
+            else if(v->missing) fit(LOC("Sin imagen","No image"),x+12,246,r-x-24,18,LIGHT,1);
+        }
     }
     int pos=l;
     if(v->can_search) pos=button(pos,"X",LOC("Buscar","Search"),0xa7aaff);
-    if(v->remove) pos=button(pos,"Y",LOC("Quitar","Remove"),0xffbb4a);
-    else if(v->root && !v->apps) pos=button(pos,"Y",LOC("Vista","View"),0xffbb4a);
+    if(v->root) pos=button(pos,"Y",v->grid?LOC("Lista","List"):LOC("Iconos","Icons"),0xffbb4a);
+    else if(v->remove) pos=button(pos,"Y",LOC("Quitar","Remove"),0xffbb4a);
     else if(v->can_fav) pos=button(pos,"Y",LOC("Favorito","Favorite"),0xffbb4a);
     if(v->can_select && pos<W-375) {
         slab(pos,445,43,24,4,0x393661);
@@ -348,6 +415,31 @@ void lnr_view_list(uint16_t *fb,const LnrList *v) {
         fit(LOC("Opciones","Options"),pos+51,457,W-292-pos,17,ICE,0);
     }
     if(v->count) button(W-235,"A",v->game?LOC("Jugar","Play"):LOC("Abrir","Open"),CYA);
+    back();
+    scale(100);
+}
+
+void lnr_view_picker(uint16_t *fb, const LnrPicker *v) {
+    char counter[40];
+    snprintf(counter, sizeof counter, "%d / %d", v->current+1, v->total);
+    start(fb,0,v->title,counter);
+    int l=W>640?24:14, r=W-l;
+    panel(l,r,75,342,0x100f30);
+    fit(v->subject,l+22,104,r-l-44,W>640?22:20,LIGHT,0);
+    rect(l+20,131,r-l-40,1,0x514171);
+    for (int i=0;i<LNR_PICK_ROWS && i+v->first<v->total;i++) {
+        int y=158+45*i, sel=i+v->first==v->current;
+        C color=sel?INK:((v->sections&(1u<<i))?CYA:ICE);
+        if(sel) slab(l+9,y-20,r-l-18,40,5,CYA);
+        fit(v->lines[i],l+23,y,r-l-46,W>640?23:21,color,0);
+    }
+    if (v->total>LNR_PICK_ROWS) {
+        int h=260*LNR_PICK_ROWS/v->total;
+        if(h<7)h=7;
+        rect(r-6,139,2,260,0x514171);
+        rect(r-6,139+(260-h)*v->first/(v->total-LNR_PICK_ROWS),2,h,PINK);
+    }
+    button(W-260,"A",LOC("Elegir","Select"),CYA);
     back();
     scale(100);
 }

@@ -54,7 +54,7 @@ static void bmp(const char *path, int side, unsigned alpha)
     hdr[19] = hdr[23] = side >> 8;
     FILE *f = fopen(path, "wb");
     assert(f && fwrite(hdr, 1, sizeof hdr, f) == sizeof hdr);
-    if (side <= 250) {
+    if (side <= 400) {
         unsigned char pixel[4] = {0, 0, 255, alpha};
         for (int p = 0; p < side * side; ++p)
             assert(fwrite(pixel, 1, sizeof pixel, f) == sizeof pixel);
@@ -153,6 +153,13 @@ static void test_fallbacks(void)
     bmp(R "Large.bmp", 75, 255);
     const Thumbnail *t = cold(D "Large.zip", 3, LNR_ART_BOXES);
     assert(t && t->width == 75);
+    /* A high-resolution cover must retain enough detail for a full-height
+     * preview instead of being downsampled to the old 250 px limit. */
+    bmp(B "Full.bmp", 400, 136);
+    t = cold(D "Full.zip", 11, LNR_ART_BOXES);
+    assert(t && t->width == LNR_PREVIEW_H && t->height == LNR_PREVIEW_H);
+    assert(t->alpha && t->alpha[t->width*t->height - 1] == 136);
+    assert(allocated + sizeof cache <= LNR_ART_CACHE_BYTES);
     png(D "Imgs/Pista.png");
     assert(cold(D "Pista.zip", 4, LNR_ART_BOXES));
     png(R "Title-screenshot.png");

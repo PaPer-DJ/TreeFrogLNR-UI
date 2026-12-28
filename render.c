@@ -266,9 +266,8 @@ void render_battery_colors(uint16_t *framebuffer, int pct, uint16_t bg_color,
   extern int frogui_battery_color_mode(void);
   int charging = frogui_battery_charging();
 
-  /* Same battery glyph in both modes. "Battery Colour Mode" just changes the
-   * fill colour to a level band: green 70-100, blue 30-70, red 0-30 (charging
-   * = green). Normal mode: accent fill, red under 15%. */
+  /* Colour mode follows the level even on an empty battery. Charging is
+   * green in both modes and the default fill turns red at 15% or below. */
   int color_mode = frogui_battery_color_mode();
 
   /* NextUI-style: rounded body + a little terminal nub, fill proportional. */
@@ -282,15 +281,14 @@ void render_battery_colors(uint16_t *framebuffer, int pct, uint16_t bg_color,
   uint16_t outline = accent_color;
   uint16_t green = 0x2FE6; /* charging fill */
   uint16_t fillcol;
-  if (compact)
-    fillcol = outline;
-  else if (color_mode)
+  if (color_mode)
     fillcol = charging      ? green
               : (pct >= 70) ? green
               : (pct >= 30) ? 0x041F
                             : 0xF800;
   else
     fillcol = charging ? green : ((pct <= 15) ? 0xF800 /*red*/ : accent_color);
+  if (color_mode) outline = fillcol;
 
   /* body outline (rounded), hollow */
   int r = UI_S(3);
@@ -360,11 +358,11 @@ void render_header(uint16_t *framebuffer, const char *title) {
   }
 }
 
-/* TreeFrogLNR beta 2. Fixed pixel lettering: no theme files, new font sizes
+/* TreeFrogLNR beta 3. Fixed pixel lettering: no theme files, new font sizes
  * or SD reads. Shared by the tab bar and the stock Horizontal home page. */
 static void lnr_word(uint16_t *fb, int x, int y, const char *word, uint16_t ink) {
   static const uint8_t rows['T' - '0' + 1][7] = {
-    ['2'-'0'] = {14,17,1,2,4,8,31},      ['A'-'0'] = {14,17,17,31,17,17,17},
+    ['3'-'0'] = {30,1,1,14,1,1,30},      ['A'-'0'] = {14,17,17,31,17,17,17},
     ['B'-'0'] = {30,17,17,30,17,17,30}, ['E'-'0'] = {31,16,16,30,16,16,31},
     ['F'-'0'] = {31,16,16,30,16,16,16}, ['G'-'0'] = {14,17,16,23,17,17,14},
     ['L'-'0'] = {16,16,16,16,16,16,31}, ['N'-'0'] = {17,25,25,21,19,19,17},
@@ -410,7 +408,7 @@ static void lnr_badge(uint16_t *fb, int right, int top, int height, int room) {
   if (tag) {
     render_rounded_rect(fb, right - tag, top, tag, height, 6, mint);
     render_fill_rect(fb, right - tag, top, 6, height, mint);
-    lnr_word(fb, right - tag + 7, y, tag == 78 ? "BETA 2" : "B2", navy);
+    lnr_word(fb, right - tag + 7, y, tag == 78 ? "BETA 3" : "B3", navy);
   }
 }
 
@@ -770,15 +768,13 @@ static uint16_t rgb24_to_rgb565(uint8_t r, uint8_t g, uint8_t b) {
   return ((r >> 3) << 11) | ((g >> 2) << 5) | (b >> 3);
 }
 
-// Static buffers for thumbnail - no malloc/free hell
-static uint16_t thumbnail_buffer[250 * 250]; // Max size: 250x250
-static uint8_t
-    thumbnail_alpha[250 * 250]; // per-pixel alpha, composited at render
-#define THUMB_BUF_W 250
-#define THUMB_BUF_H 250
+/* One shared decode buffer, independent of the retained artwork budget.
+ * Preserve native detail up to the preview size, including portrait covers. */
+static uint16_t thumbnail_buffer[LNR_PREVIEW_W * LNR_PREVIEW_H];
+static uint8_t thumbnail_alpha[LNR_PREVIEW_W * LNR_PREVIEW_H];
 
 // Decode a JPG/PNG/BMP via stb_image and nearest-neighbor downscale into the
-// static RGB565 buffer (aspect-preserving, capped at 250x250). Alpha is kept
+// static RGB565 buffer. Alpha is kept
 // in a side buffer and composited per-pixel at render time, so transparent
 // boxart shows whatever is actually behind it (theme/background image).
 static int load_image_thumbnail(const char *path, Thumbnail *thumb) {
@@ -805,13 +801,13 @@ static int load_image_thumbnail(const char *path, Thumbnail *thumb) {
   }
 
   int dw = w, dh = h;
-  if (dw > THUMB_BUF_W) {
-    dh = dh * THUMB_BUF_W / dw;
-    dw = THUMB_BUF_W;
+  if (dw > LNR_PREVIEW_W) {
+    dh = dh * LNR_PREVIEW_W / dw;
+    dw = LNR_PREVIEW_W;
   }
-  if (dh > THUMB_BUF_H) {
-    dw = dw * THUMB_BUF_H / dh;
-    dh = THUMB_BUF_H;
+  if (dh > LNR_PREVIEW_H) {
+    dw = dw * LNR_PREVIEW_H / dh;
+    dh = LNR_PREVIEW_H;
   }
   if (dw < 1)
     dw = 1;

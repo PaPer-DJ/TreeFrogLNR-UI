@@ -10,6 +10,8 @@ enum {
     LNR_ART_OFF, LNR_ART_COUNT
 };
 enum { LNR_ART_DELAY_MS = 500, LNR_ART_CACHE_BYTES = 768 * 1024 };
+/* Largest usable Retrowave preview at 854 x 480, inside the frame. */
+enum { LNR_PREVIEW_W = 348, LNR_PREVIEW_H = 330 };
 
 /* Call every tick after handling input, even on quiet frames. A true return
  * requests a redraw. No filesystem operations take place in tick or focus. */

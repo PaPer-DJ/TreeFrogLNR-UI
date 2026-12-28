@@ -2,15 +2,15 @@
  * Negative IDs are links to another page, never settings array indices. */
 enum { LNR_RECENTS=-1, LNR_ADVANCED=-2, LNR_STYLE=-3, LNR_CLOCK=-4 };
 static const int lnr_pages[][11] = {
-    {ROW_MEDIA,ROW_HIDEEXT,ROW_HIDEEMPTY,ROW_SOURCE,LNR_RECENTS,LNR_ADVANCED},
+    {ROW_MEDIA,ROW_SYSTEMS_VIEW,ROW_ICONS,ROW_HIDEEXT,ROW_HIDEEMPTY,ROW_SOURCE,LNR_RECENTS,LNR_ADVANCED},
     {ROW_THEME,ROW_FONT,ROW_SIZE,ROW_ANIM,ROW_NAMES,LNR_STYLE},
-    {ROW_BRIGHT,ROW_VOLUME,ROW_SOUNDS,ROW_BATCOLOR,ROW_STOCKBAT},
-    {ROW_RESUME,ROW_AUTO,ROW_ASPECT,LNR_CLOCK},
+    {ROW_BRIGHT,ROW_VOLUME,ROW_SOUNDS,ROW_STOCKBAT,ROW_BATCOLOR},
+    {ROW_RESUME,ROW_AUTO,ROW_GAME_AUDIO,ROW_GAME_ASPECT,LNR_CLOCK},
     {ROW_REMAP},
     {ROW_LANGUAGE,ROW_APPS,ROW_OPEN_APPS,ROW_SLEEP,ROW_VERSION},
     {ROW_SWITCHER,ROW_ROUND,ROW_RECENT},
     {ROW_OTG,ROW_CACHE,ROW_REBUILD},
-    {ROW_ICONS,ROW_CENTER,ROW_PILLS,ROW_LAYOUT,ROW_PALETTE,ROW_BG_PACK,ROW_BACKGROUNDS,ROW_DIM,ROW_WALL,ROW_FIT},
+    {ROW_CENTER,ROW_PILLS,ROW_LAYOUT,ROW_PALETTE,ROW_BG_PACK,ROW_BACKGROUNDS,ROW_DIM,ROW_WALL,ROW_FIT},
     {ROW_DATE,ROW_SYNC,ROW_BUMP}
 };
 static int lnr_group,lnr_inside,lnr_sub,lnr_cursors[10];
@@ -31,6 +31,11 @@ static const char *lnr_setting_name(int id) {
     case LNR_STYLE:return LNR_TEXT("Personalizar","Customize");
     case LNR_CLOCK:return LNR_TEXT("Reloj emulado","Emulated clock");
     case ROW_MEDIA:return LNR_TEXT("Imágenes de juego","Game images");
+    case ROW_SYSTEMS_VIEW:return LNR_TEXT("Vista de sistemas","Systems view");
+    case ROW_GAME_AUDIO:return LNR_TEXT("Audio del juego","Game audio");
+    case ROW_GAME_ASPECT:return LNR_TEXT("Formato de pantalla","Game aspect ratio");
+    case ROW_STOCKBAT:return LNR_TEXT("Indicador de batería","Battery indicator");
+    case ROW_BATCOLOR:return LNR_TEXT("Color por nivel","Colour by level");
     case ROW_THEME:return LNR_TEXT("Tema","UI theme");
     case ROW_LAYOUT:return LNR_TEXT("Estilo de ajustes","Settings style");
     case ROW_PALETTE:return LNR_TEXT("Paleta","Theme colours");
@@ -48,10 +53,7 @@ static const char *lnr_setting_name(int id) {
         case ROW_LANGUAGE:return "Idioma";
         case ROW_SOUNDS:return "Sonidos del menú";
         case ROW_VOLUME:return "Volumen";
-        case ROW_ASPECT:return "Proporciones avanzadas";
         case ROW_AUTO:return "Autoguardado y carga";
-        case ROW_BATCOLOR:return "Color de batería";
-        case ROW_STOCKBAT:return "Batería original";
         case ROW_BUMP:return "Avance al reiniciar";
         case ROW_DATE:return "Fecha y hora";
         case ROW_SLEEP:return "Desactivar suspensión";
@@ -77,22 +79,41 @@ static const char *lnr_help_for(int id) {
     case ROW_SOURCE:return otg_roms_available()?LNR_TEXT("Elige la unidad de juegos","Choose game storage"):LNR_TEXT("Conecta un disco OTG para cambiar","Connect OTG to switch storage");
     case ROW_SLEEP:return LNR_TEXT("Se aplica al reiniciar","Applied on restart");
     case ROW_LANGUAGE:return LNR_TEXT("Al cambiar se reinicia el menú","Changing restarts the menu");
-    case ROW_REMAP:return LNR_TEXT("A inicia la asignación de botones","A starts button mapping");
+    case ROW_REMAP:return LNR_TEXT("(A) Asignar botones","(A) Map buttons");
     case ROW_HIDEEXT:return LNR_TEXT("Solo cambia el nombre mostrado","Display names only");
     case ROW_FONT:return LNR_TEXT("Se conservan los alfabetos adicionales","Extra scripts use fallback fonts");
     case ROW_ANIM:return LNR_TEXT("Transiciones y movimiento de selección","Transitions and selection motion");
     case ROW_REBUILD:return LNR_TEXT("Renueva las listas e imágenes","Refresh file and artwork lists");
-    case ROW_DATE:return LNR_TEXT("A edita la fecha y la hora","Press A to edit date and time");
+    case ROW_DATE:return LNR_TEXT("(A) Editar la fecha y la hora","(A) Edit date and time");
     case ROW_SYNC:return LNR_TEXT("Sincroniza con un archivo USB","Sync from a USB file");
     case ROW_RESUME:return LNR_TEXT("Continúa al encender la consola","Continue at startup");
     case ROW_CACHE:return LNR_TEXT("Reutiliza las listas al volver","Reuse directory listings");
     case ROW_AUTO:return LNR_TEXT("Guarda al salir y carga al jugar","Save on exit and load on launch");
+    case ROW_GAME_AUDIO:
+        return lnr_audio ? LNR_TEXT("Mezcla ambos canales para el altavoz","Mix both channels for the speaker")
+                         : LNR_TEXT("Canales separados para auriculares","Separate channels for headphones");
+    case ROW_GAME_ASPECT:
+        if(!settings_row_enabled(&settings_rows[id]))return LNR_TEXT("En GB350 se ajusta al pausar el juego","On GB350, adjust in the pause menu");
+        if(lnr_aspect==1)return LNR_TEXT("Fuerza 4:3 con bandas si hacen falta","Force 4:3 with bars if needed");
+        if(lnr_aspect==2)return LNR_TEXT("Fuerza 16:9. Puede estirar la imagen","Force 16:9. May stretch the picture");
+        return LNR_TEXT("Usa la proporción indicada por el núcleo","Use the aspect reported by the core");
     case ROW_NAMES:return LNR_TEXT("Nombres completos de las consolas","Use full system names");
     case ROW_THEME:return LNR_TEXT("Cambia el aspecto del lanzador","Choose the launcher theme");
-    case ROW_ICONS:return LNR_TEXT("Se usa en la rejilla de sistemas","Used in the systems grid");
+    case ROW_SYSTEMS_VIEW:return LNR_TEXT("(Y) o (L2) alternan lista e iconos","(Y) or (L2) toggles list and icons");
+    case ROW_ICONS:return LNR_TEXT("Para la lista y la rejilla de sistemas","For the systems list and grid");
+    case ROW_STOCKBAT:
+        if(settings_stock_battery)return LNR_TEXT("La consola lo actualiza al cambiar la carga","The device updates it as charge changes");
+        if(frogui_battery_pct()<0)return LNR_TEXT("Sin lectura. Se conserva el original","No reading. Keeping the stock icon");
+        return LNR_TEXT("LNR muestra la carga estimada","LNR shows the estimated charge");
+    case ROW_BATCOLOR:
+        if(settings_stock_battery)return LNR_TEXT("Elige el indicador LNR para activarlo","Select the LNR indicator to enable it");
+        if(frogui_battery_pct()<0)return LNR_TEXT("Sin lectura del sensor de batería","Battery sensor data unavailable");
+        return settings_battery_color ?
+            LNR_TEXT("Rojo <30 %, azul 30-69 %, verde 70 %+", "Red <30%, blue 30-69%, green 70%+") :
+            LNR_TEXT("Color del tema. Rojo con batería baja","Theme colour. Red for low battery");
     case ROW_VERSION:return "TreeFrogLNR   /   LaNaveRETRO";
     }
-    if(id<0)return LNR_TEXT("A abre esta sección","A opens this section");
+    if(id<0)return LNR_TEXT("(A) Abrir esta sección","(A) Open this section");
     if(!settings_row_enabled(&settings_rows[id]))return LNR_TEXT("Disponible en otros temas","Available with other themes");
     return lnr_setting_name(id);
 }
@@ -134,6 +155,12 @@ static int lnr_navigate(bool up,bool down,bool *left,bool *right) {
     return 1;
 }
 
+static const char *lnr_layout_label(void) {
+    if(settings_explore_layout==STYLE_SYSTEM) return LNR_TEXT("Iconos","Icons");
+    if(settings_explore_layout==STYLE_HORIZONTAL) return LNR_TEXT("Carrusel","Carousel");
+    return LNR_TEXT("Lista","List");
+}
+
 static void lnr_option_value(int id,char *out,size_t cap) {
     const SRow *r=&settings_rows[id];
     const char *s="";
@@ -141,6 +168,12 @@ static void lnr_option_value(int id,char *out,size_t cap) {
     switch(r->type) {
     case RT_INFO:s=LNR_RELEASE;break;
     case RT_MEDIA:s=lnr_media_name();break;
+    case RT_CHOICE:
+        if(id==ROW_SYSTEMS_VIEW) s=lnr_layout_label();
+        if(id==ROW_GAME_AUDIO) s=lnr_audio?"Mono":LNR_TEXT("Estéreo","Stereo");
+        if(id==ROW_GAME_ASPECT) s=!settings_row_enabled(r)?LNR_TEXT("En pausa","On pause"):
+                                lnr_aspect?lnr_aspect_keys[lnr_aspect]:LNR_TEXT("Núcleo","Core");
+        break;
     case RT_UI_THEME:s=ui_theme_name(ui_theme_index());break;
     case RT_SETTINGS_LAYOUT:s=lnr_es()?(settings_layout?"Carpetas":"Secciones"):settings_layout_names[settings_layout];break;
     case RT_FONT:
@@ -157,7 +190,11 @@ static void lnr_option_value(int id,char *out,size_t cap) {
         s=tr_or(key,i18n_language_code_at(settings_language));break;
     case RT_ROM_SOURCE:s=settings_rom_source && otg_roms_available()?"OTG":"microSD";break;
     case RT_OTG_STATUS:s=tr(otg_roms_available()?"value.connected":"value.not_connected");break;
-    case RT_TOGGLE:s=lnr_es()?(*r->val?"Sí":"No"):tr(*r->val?"value.on":"value.off");break;
+    case RT_TOGGLE:
+        if(id==ROW_STOCKBAT) s=*r->val?LNR_TEXT("Original","Stock"):"LNR";
+        else if(id==ROW_BATCOLOR && settings_stock_battery) s="-";
+        else s=lnr_es()?(*r->val?"Sí":"No"):tr(*r->val?"value.on":"value.off");
+        break;
     case RT_RANGE:
         snprintf(out,cap,id==ROW_SIZE?"%d":id==ROW_BUMP?"%d min":"%d%%",*r->val);return;
     case RT_RTC_TIME:{
@@ -176,6 +213,16 @@ static void lnr_option_value(int id,char *out,size_t cap) {
     }
     if(lnr_es() && !strcmp(s,"Default"))s="Por defecto";
     snprintf(out,cap,"%s",s);
+}
+
+static void lnr_draw_battery(void) {
+    int pct=frogui_battery_pct();
+    if(pct<0)return;
+    char text[8];
+    snprintf(text,sizeof text,"%d%%",pct);
+    lnr_view_fit(framebuffer,text,SCREEN_WIDTH-PADDING-UI_S(29)-62,17,54,17,COLOR_TEXT,2);
+    font_set_render_scale(100);
+    render_battery(framebuffer,pct);
 }
 
 static void lnr_draw_settings(void) {
@@ -201,11 +248,12 @@ static void lnr_draw_settings(void) {
         static const char *const paths[]={"","media/boxes","media/images","media/wheels",""};
         v.source=paths[lnr_media];
     }
-    v.help=settings_rtc_edit_active?LNR_TEXT("Cruceta para editar. A guarda y B cancela","D-pad to edit. A saves and B cancels"):lnr_help_for(id);
+    v.help=settings_rtc_edit_active?LNR_TEXT("Cruceta · (A) Guardar · (B) Cancelar","D-pad to edit. (A) Save (B) Cancel"):lnr_help_for(id);
     lnr_view_options(framebuffer,&v);
-    render_battery(framebuffer,frogui_battery_pct());
+    lnr_draw_battery();
 }
 
+static void lnr_system_icons(LnrList *v);
 static void lnr_draw_browser(void) {
     LnrList v = {0};
     v.apps = viewing_apps || apps_browsing;
@@ -226,6 +274,8 @@ static void lnr_draw_browser(void) {
     if(v.current>=v.first+LNR_ITEMS)v.first=v.current-LNR_ITEMS+1;
     if(v.first>entry_count-LNR_ITEMS)v.first=entry_count-LNR_ITEMS;
     if(v.first<0)v.first=0;
+    v.grid=v.root && settings_explore_layout==STYLE_SYSTEM;
+    if(v.grid) v.first=v.current/LNR_ITEMS*LNR_ITEMS;
     scroll_offset=v.first;
     int use_path=!v.apps&&!viewing_favourites&&!viewing_recents&&!viewing_search;
     const char *core=NULL;
@@ -271,17 +321,19 @@ static void lnr_draw_browser(void) {
             path=normal;
         }
     }
-    if(path) {
+    if(v.grid || (v.root && entry_count && entries[v.current].is_dir)) {
+        lnr_art_leave();
+        v.split=!v.grid;
+        lnr_system_icons(&v);
+    } else if(path) {
         v.game=1;
         v.can_fav=use_path;
         v.remove=viewing_favourites || !!(v.stars&(1u<<(v.current-v.first)));
         v.split=lnr_media!=LNR_ART_OFF;
-        v.caption=v.rows[v.current-v.first];
-        v.source=lnr_media_name();
         lnr_art_focus(path,v.current,v.count,lnr_media,0);
         v.image=lnr_art_get(path,v.current);
         v.missing=!v.image && lnr_art_ready();
     } else lnr_art_leave();
     lnr_view_list(framebuffer,&v);
-    render_battery(framebuffer,frogui_battery_pct());
+    lnr_draw_battery();
 }

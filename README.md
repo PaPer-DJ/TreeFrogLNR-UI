@@ -1,10 +1,18 @@
 # TreeFrogLNR-UI
 
-**v0.1.0-beta.2 · En pruebas para SF3500**
+**v0.1.0-beta.3 · En pruebas para SF3500**
 
-Este es el menú de [TreeFrogLNR](https://github.com/PaPer-DJ/TreeFrogLNR) de LaNaveRETRO. La rama `lnr` parte de [FrogUI](https://github.com/tzubertowski/FrogUI/tree/77ebbd5da4214b557534388922a4dd416171229f), la revisión usada por TreeFrogUI v2.0.0_g. La beta.1 ha arrancado en una SF3500 física. La beta.2 se ha comprobado en QEMU y está pendiente de probar en la consola.
+Este es el menú de [TreeFrogLNR](https://github.com/PaPer-DJ/TreeFrogLNR) de LaNaveRETRO. La rama `lnr` parte de [FrogUI](https://github.com/tzubertowski/FrogUI/tree/77ebbd5da4214b557534388922a4dd416171229f), la revisión usada por TreeFrogUI v2.0.0_g. La beta.3 está pendiente de probar en una SF3500 física.
 
-## Cambios desde la beta.1
+## Novedades de la beta.3
+
+- En **Juegos → Sistemas**, pulsa **Y** o **L2** para alternar entre la lista con vista previa y la rejilla de iconos. Ambos modos de Retrowave conservan el sistema seleccionado. También puedes elegir la vista y el paquete de iconos en **Ajustes → Biblioteca**. Dentro de un sistema, **Y** sigue gestionando los favoritos.
+- Las carátulas aprovechan hasta **348 × 330 píxeles** en la SF3500 y **276 × 330** en las pantallas de 640 × 480. Se conserva la proporción. El contador pasa a la cabecera y el título se muestra una sola vez. Las carátulas nuevas mantienen la espera de 500 ms. Los iconos de sistemas en lista esperan 120 ms y comparten la caché con la rejilla.
+- **Ajustes → Pantalla y sonido → Indicador de batería** permite elegir entre el icono original de la consola y el indicador LNR. El modo LNR actualiza la estimación cada dos segundos. Si el sensor no responde, se conserva el indicador original. **Color por nivel** usa rojo por debajo del 30 %, azul del 30 al 69 % y verde a partir del 70 % o durante la carga. El icono original lo actualiza la consola cuando cambia la carga.
+- **Ajustes → Partidas** incluye **Audio del juego** (Estéreo o Mono) y **Formato de pantalla** (Núcleo, 4:3 o 16:9). Con el PicoArch de esta beta, Mono mezcla ambos canales para el altavoz. En GB350, el formato se configura al pausar. La reanudación rápida y el autoguardado con carga automática empiezan desactivados y respetan las preferencias guardadas.
+- En la lista de juegos, pulsa **SELECT** sobre una ROM para consultar su manual si lo tienes. Por ejemplo, guarda `BC Racers (USA).pdf` en `roms/32x/media/manuals/` junto a la colección. El menú busca el PDF al abrir las opciones.
+
+## Funciones de la beta.2
 
 - Retrowave-LNR presenta la portada, la lista y los ajustes con iconos, ayuda contextual y texto adaptado a 854 × 480 y 640 × 480. Los recursos de Atkinson Hyperlegible Bold, el esquema y el perfil están en el repositorio principal. El español adicional se instala en `frogui/lang/lnr/es_ES.json`.
 - En **Ajustes → Biblioteca → Imágenes de juego** se elige Clásico, Cajas, Capturas, Logos o Sin imagen. Cajas es la selección inicial. Para `roms/32x/BC Racers (USA).zip` se busca `BC Racers (USA).png` dentro de `media/boxes`, `media/images` o `media/wheels` del mismo sistema, según la opción. Se conservan `.res` y las rutas anteriores. El selector de Recientes da prioridad a la captura de la partida.
@@ -27,19 +35,17 @@ sha256sum "$OUTDIR/frogui_libretro.so"
 
 El resultado de la compilación es **`out/frogui_libretro.so`**. El binario que figura en la raíz pertenece al proyecto original. No lo instales como beta de TreeFrogLNR.
 
-El compilador incluye la fecha en la pantalla Info. Para reproducir la beta.2 byte por byte en Debian 13 con GCC 6.3.0 del SDK y `libfaketime`, ejecuta la compilación con la fecha original solo para ese proceso.
+El compilador incluye la fecha en la pantalla Info. Para fijar la fecha de compilación en Debian 13 con GCC 6.3.0 del SDK y `libfaketime`, ejecuta lo siguiente.
 
 ```bash
-env TZ=UTC FAKETIME='@2026-12-27 12:00:00' FAKETIME_DONT_FAKE_MONOTONIC=1 \
+env TZ=UTC FAKETIME='@2026-12-28 12:00:00' FAKETIME_DONT_FAKE_MONOTONIC=1 \
     LD_PRELOAD=/usr/lib/x86_64-linux-gnu/faketime/libfaketime.so.1 \
     ./build_libretro.sh
 ```
 
-El binario de prueba mide 1.485.940 bytes. Su SHA-256 es `26c79947f6289954995aa904a7d0adebc21b5c99a9188ced7eeade70c68580c0`.
-
 ## Pruebas de desarrollo
 
-Ejecuta `sh tests/lnr_art.sh` con un compilador C nativo para comprobar los límites de 499 y 500 ms, cancelación, rutas, transparencia, errores y expulsión de imágenes de la caché. `python3 tests/test_translations.py` comprueba las claves de reasignación. La prueba `tests/test_render_theme.c` se ejecuta desde `sdcard/frogui` del repositorio principal, donde están los esquemas originales.
+Ejecuta `sh tests/lnr_art.sh` con un compilador C nativo para comprobar los límites de 499 y 500 ms, cancelación, rutas, transparencia, errores y expulsión de imágenes de la caché. `python3 tests/test_translations.py` comprueba las claves de reasignación. Ejecuta `sh tests/lnr_manual.sh` para comprobar los PDF por juego y las colecciones anidadas. La prueba `tests/test_render_theme.c` se ejecuta desde `sdcard/frogui` del repositorio principal, donde están los esquemas originales.
 
 FrogUI es obra de Tomasz Zubertowski, Desoxyn, Q_ta y demás colaboradores. Esta adaptación mantiene la [licencia de la interfaz](LICENSE) [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/deed.es). Cada dependencia conserva su licencia.
 
