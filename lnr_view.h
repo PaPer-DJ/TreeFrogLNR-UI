@@ -9,6 +9,7 @@ typedef struct {
     const char *title, *subject;
     int total, current, first;
     unsigned sections;
+    int order_mode; /* 0 core picker, 1 choose a system, 2 moving */
     char lines[LNR_PICK_ROWS][96];
 } LnrPicker;
 void lnr_view_picker(uint16_t *fb, const LnrPicker *v);

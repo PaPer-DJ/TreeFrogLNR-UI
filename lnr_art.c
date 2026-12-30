@@ -159,7 +159,10 @@ typedef struct {
     char *key;
     size_t bytes;
     uint64_t age;
+    unsigned char reduced, pinned;
 } Entry;
+
+enum { AHEAD = 10, BEHIND = 5, IDLE_GAP_MS = 50 };
 
 static Entry cache[SLOTS];
 static size_t allocated;
@@ -167,10 +170,15 @@ static uint64_t age;
 static int cache_mode = -1;
 static unsigned char *absent;
 static int map_count;
+static int compact_side;  /* nonzero only after a real allocation failure */
 static struct {
     char path[PATH_CAP];
     uint64_t since, attempted;
     int index, cells, active, limit;
+    LnrArtLookup lookup;
+    int direction, planned, queued, next;
+    int rows[AHEAD + BEHIND];
+    uint64_t after;
 } focus;
 static uint64_t now;
 static int wake, spent, checked_selection;
@@ -194,28 +202,50 @@ static Entry *find(const char *path)
     return NULL;
 }
 
-static Entry *reserve(size_t bytes)
+static size_t budget(void)
 {
-    /* Slot count and byte capacity are independent. Evict the least
-     * recently used entry until there is room under both limits. */
-    for (;;) {
-        Entry *vacant = NULL, *oldest = NULL;
-        for (int i = 0; i < SLOTS; ++i) {
-            Entry *e = &cache[i];
-            if (!e->key) vacant = e;
-            else if (!oldest || e->age < oldest->age) oldest = e;
-        }
-        if (vacant && allocated + bytes + sizeof cache <= LNR_ART_CACHE_BYTES) {
-            vacant->thumb.data = malloc(bytes);
-            if (!vacant->thumb.data) return NULL;
-            vacant->bytes = bytes;
-            allocated += bytes;
-            vacant->age = ++age;
-            return vacant;
-        }
-        if (!oldest) return NULL;
-        discard(oldest);
+    if (!focus.lookup) return LNR_ART_CACHE_BYTES;
+    size_t max = compact_side ? LNR_ART_CACHE_BYTES : LNR_ART_LIST_BYTES;
+    return max - (map_count + 7) / 8;
+}
+
+static int list_limit(int position)
+{
+    if (compact_side) return compact_side;
+    return position < 2 ? LNR_PREVIEW_W : LNR_ART_SMALL;
+}
+
+static Entry *oldest_except(const Entry *keep)
+{
+    Entry *oldest = NULL;
+    for (unsigned i = 0; i < SLOTS; ++i) {
+        Entry *e = &cache[i];
+        if (!e->key || e == keep || (focus.lookup && e->pinned)) continue;
+        if (!oldest || e->age < oldest->age) oldest = e;
     }
+    return oldest;
+}
+
+static Entry *reserve(size_t bytes, Entry *replace)
+{
+    /* A failed upgrade leaves the smaller, already usable image in place. */
+    Entry *e = replace;
+    size_t previous = replace ? replace->bytes : 0;
+    for (unsigned i = 0; !e && i < SLOTS; ++i)
+        if (!cache[i].key) e = &cache[i];
+    while (!e || allocated - previous + bytes + sizeof cache > budget()) {
+        Entry *victim = oldest_except(replace);
+        if (!victim) { errno = ENOSPC; return NULL; }
+        discard(victim);
+        if (!e) e = victim;
+    }
+    uint16_t *pixels = realloc(e->thumb.data, bytes);
+    if (!pixels) { errno = ENOMEM; return NULL; }
+    e->thumb.data = pixels;
+    e->bytes = bytes;
+    allocated = allocated - previous + bytes;
+    e->age = ++age;
+    return e;
 }
 
 /* Reserve room for every visible grid cell, even with full transparency
@@ -243,9 +273,10 @@ static int needs_alpha(const Thumbnail *t)
  * When moving from a list to a dense grid, shrink existing hits in place.
  * Separate passes matter here: an interleaved alpha write could overwrite
  * an RGB pixel which hasn't been sampled yet. */
-static Entry *retain(const char *path, Thumbnail src, Entry *hit)
+static Entry *retain(const char *path, Thumbnail src, Entry *hit, int limit)
 {
-    int w = src.width, h = src.height, limit = focus.limit;
+    int in_place = hit && src.data == hit->thumb.data;
+    int w = src.width, h = src.height;
     if (w > limit || h > limit) {
         if (w >= h) {
             h = h * limit / w;
@@ -256,15 +287,15 @@ static Entry *retain(const char *path, Thumbnail src, Entry *hit)
         }
         if (!w) w = 1;
         if (!h) h = 1;
-    } else if (hit) {
+    } else if (in_place) {
         return hit;
     }
-    int alpha = hit ? src.alpha != NULL : needs_alpha(&src);
+    int alpha = in_place ? src.alpha != NULL : needs_alpha(&src);
     size_t count = (size_t)w * h;
     size_t key_bytes = strlen(path) + 1;
     size_t image_bytes = count * (alpha ? 3 : 2);
     size_t bytes = image_bytes + key_bytes;
-    Entry *e = hit ? hit : reserve(bytes);
+    Entry *e = in_place ? hit : reserve(bytes, hit);
     if (!e) return NULL;
     uint16_t *pixels = e->thumb.data;
     uint8_t *alphas = (uint8_t *)(pixels + count);
@@ -286,7 +317,7 @@ static Entry *retain(const char *path, Thumbnail src, Entry *hit)
         }
     }
     memmove((uint8_t *)pixels + image_bytes, path, key_bytes);
-    if (hit) {
+    if (in_place) {
         uint16_t *p = realloc(pixels, bytes);
         if (p) {
             allocated -= e->bytes - bytes;
@@ -296,13 +327,23 @@ static Entry *retain(const char *path, Thumbnail src, Entry *hit)
     }
     e->thumb = (Thumbnail){pixels, alpha ? (uint8_t *)(pixels + count) : NULL, w, h};
     e->key = (char *)pixels + image_bytes;
+    e->reduced = w < src.width || h < src.height;
     return e;
 }
 
 void lnr_art_leave(void)
 {
+    Entry *keep = focus.lookup ? find(focus.path) : NULL;
     focus.active = 0;
+    focus.lookup = NULL;
     wake = 0;
+    /* Restore the original limit on leaving a list, including grid, recent
+     * games, settings and launch. No work on repeated calls while idle. */
+    while (allocated + sizeof cache > LNR_ART_CACHE_BYTES) {
+        Entry *e = oldest_except(keep);
+        if (!e) break;
+        discard(e);
+    }
 }
 
 void lnr_art_relist(void)
@@ -310,7 +351,7 @@ void lnr_art_relist(void)
     lnr_art_leave();
     free(absent);
     absent = NULL;
-    map_count = 0;
+    map_count = compact_side = 0;
     beside.known = beside.present = system_root.known = system_root.present = 0;
 }
 
@@ -330,7 +371,10 @@ int lnr_art_ready(void)
 
 int lnr_art_tick(uint64_t now_ms)
 {
-    if (now_ms < now) focus.since = now_ms;
+    if (now_ms < now) {
+        focus.since = now_ms;
+        focus.after = now_ms + LNR_ART_DELAY_MS + IDLE_GAP_MS;
+    }
     now = now_ms;
     spent = checked_selection = 0;
     if (!wake || !lnr_art_ready()) return 0;
@@ -338,7 +382,8 @@ int lnr_art_tick(uint64_t now_ms)
     return 1;
 }
 
-void lnr_art_focus(const char *path, int index, int count, int mode, int cells)
+static void set_focus(const char *path, int index, int count, int mode, int cells,
+                      LnrArtLookup lookup)
 {
     if (mode < 0 || mode >= LNR_ART_COUNT) mode = LNR_ART_BOXES;
     if (mode != cache_mode) {
@@ -354,8 +399,15 @@ void lnr_art_focus(const char *path, int index, int count, int mode, int cells)
         map_count = rows;
     }
     if (!path || strlen(path) >= PATH_CAP) path = "";
+    if (!rows || !*path || mode == LNR_ART_OFF || index < 0 || index >= rows)
+        lookup = NULL;
     if (focus.active && focus.index == index && focus.cells == cells &&
-        !strcmp(focus.path, path)) return;
+        focus.lookup == lookup && !strcmp(focus.path, path)) return;
+    if (focus.lookup != lookup) lnr_art_leave();
+    focus.direction = focus.active && index < focus.index ? -1 : 1;
+    focus.lookup = lookup;
+    focus.planned = focus.queued = focus.next = 0;
+    focus.after = now + LNR_ART_DELAY_MS + IDLE_GAP_MS;
     focus.active = 1;
     focus.index = index;
     focus.cells = cells;
@@ -366,33 +418,150 @@ void lnr_art_focus(const char *path, int index, int count, int mode, int cells)
     wake = 0;
 }
 
-static const Thumbnail *request(const char *path, int index)
+void lnr_art_focus(const char *path, int index, int count, int mode, int cells)
+{
+    set_focus(path, index, count, mode, cells, NULL);
+}
+
+void lnr_art_list(const char *path, int index, int count, int mode, LnrArtLookup lookup)
+{
+    set_focus(path, index, count, mode, 0, lookup);
+}
+
+/* Build from the new selection only after it has settled. Alternate the
+ * two sides, starting with the direction of travel. The remaining five
+ * rows extend that direction. Never walk the directory or wrap the list. */
+static void plan_list(void)
+{
+    if (!focus.lookup || focus.planned) return;
+    focus.planned = 1;
+    for (unsigned i = 0; i < SLOTS; ++i) cache[i].pinned = 0;
+    Entry *center = find(focus.path);
+    if (center) center->pinned = 2;
+    for (int step = 1; step <= AHEAD; ++step) {
+        for (int side = 1; side >= (step <= BEHIND ? -1 : 1); side -= 2) {
+            int row = focus.index + focus.direction * side * step;
+            char path[PATH_CAP];
+            if (row < 0 || row >= map_count || !focus.lookup(row, path, sizeof path))
+                continue;
+            Entry *e = find(path);
+            if (e && !e->pinned) e->pinned = list_limit(focus.queued) == LNR_PREVIEW_W ? 2 : 1;
+            focus.rows[focus.queued++] = row;
+        }
+    }
+    /* Demote displaced images in RAM before reserving any new pixels. */
+    int small = list_limit(2);
+    for (unsigned i = 0; i < SLOTS; ++i) {
+        Entry *e = &cache[i];
+        if (e->key && e->pinned != 2 &&
+            (e->thumb.width > small || e->thumb.height > small))
+            retain(e->key, e->thumb, e, small);
+    }
+    if (center) center->age = ++age;
+}
+
+/* Once per listing, and only if allocation failed. Keep the current image
+ * intact; use the existing render scratch for the retry. Reserve space for
+ * the longest keys, the full visibility bitmap and translucent thumbnails. */
+static void compact_list(void)
+{
+    compact_side = 96;
+    size_t fixed = sizeof cache + (1 + AHEAD + BEHIND) * PATH_CAP +
+                   3u * LNR_PREVIEW_W * LNR_PREVIEW_H;
+    while (fixed + 3u * (AHEAD + BEHIND) * compact_side * compact_side > budget())
+        --compact_side;
+    Entry *selected = find(focus.path);
+    for (unsigned i = 0; i < SLOTS; ++i) {
+        Entry *e = &cache[i];
+        if (!e->key || e == selected) continue;
+        if (!e->pinned) { discard(e); continue; }
+        e->pinned = 1;
+        retain(e->key, e->thumb, e, compact_side);
+        /* realloc may refuse even a shrink. Never count unreleased bytes
+         * as available, and never sacrifice the selected preview. */
+        if (e->bytes > 3u * compact_side * compact_side + PATH_CAP) discard(e);
+    }
+}
+
+static const Thumbnail *request_size(const char *path, int index, int limit, int idle)
 {
     Entry *e = find(path);
-    if (e) return &retain(path, e->thumb, e)->thumb;
-    if (index < map_count && absent && (absent[index/8] & (1u << (index%8))))
+    if (e) {
+        /* A duplicate row must not shrink a full-size neighbour. */
+        if (idle && e->pinned == 2 && limit < LNR_PREVIEW_W) return &e->thumb;
+        /* Even a small hit renders immediately. Re-read only once per
+         * settled selection when more resolution is actually available. */
+        if (!focus.lookup || !e->reduced ||
+            e->thumb.width >= limit || e->thumb.height >= limit)
+            return &retain(path, e->thumb, e, limit)->thumb;
+    }
+    const Thumbnail *fallback = e ? &e->thumb : NULL;
+    if (!e && index < map_count && absent && (absent[index/8] & (1u << (index%8))))
         return NULL;
-    /* A page has up to 64 consecutive rows. No retries on a damaged image
-     * or a transient error until the selection moves. */
     uint64_t bit = UINT64_C(1) << (index % SLOTS);
-    if (focus.attempted & bit) return NULL;
+    if (focus.attempted & bit) return fallback;
     if (spent || !lnr_art_ready()) {
-        wake = 1;
-        return NULL;
+        if (!idle) wake = 1;
+        return fallback;
     }
     focus.attempted |= bit;
     spent = 1;
+    plan_list();
     Thumbnail source;
     int found = resolve(path, cache_mode, BOX | TITLE, &source);
     if (found <= 0) {
-        if (!found && index < map_count) {
+        if (!found && !e && index < map_count) {
             if (!absent) absent = calloc((map_count + 7) / 8, 1);
             if (absent) absent[index/8] |= 1u << (index%8);
         }
-        return NULL;
+        if (found < 0 && errno == ENOMEM) focus.next = focus.queued;
+        return fallback;
     }
-    e = retain(path, source, NULL);
-    return e ? &e->thumb : NULL;
+    Entry *stored = retain(path, source, e, limit);
+    if (!stored && focus.lookup && !compact_side && errno == ENOMEM) {
+        compact_list();
+        if (idle) limit = compact_side;
+        e = find(path);
+        stored = retain(path, source, e, limit);
+    }
+    if (!stored) {
+        focus.next = focus.queued;
+        if (e) return &e->thumb;
+        /* Even a first selection may not fit at full size. */
+        if (!idle && focus.lookup && compact_side)
+            stored = retain(path, source, NULL, compact_side);
+        if (!stored) return NULL;
+    }
+    if (focus.lookup) stored->pinned = limit == LNR_PREVIEW_W ? 2 : 1;
+    return &stored->thumb;
+}
+
+static const Thumbnail *request(const char *path, int index)
+{
+    return request_size(path, index, focus.limit, 0);
+}
+
+/* No worker threads: render.c owns a single decoder scratch buffer.
+ * Each idle slice can resolve at most one new item, with a gap between
+ * slices for input polling. No redraw is needed for an off-screen image. */
+int lnr_art_idle(void)
+{
+    if (!focus.lookup || spent || wake || !lnr_art_ready() || now < focus.after ||
+        (focus.planned && focus.next >= focus.queued)) return 0;
+    char path[PATH_CAP];
+    if (!focus.lookup(focus.index, path, sizeof path) || strcmp(path, focus.path)) {
+        lnr_art_leave();
+        return 0;
+    }
+    plan_list();
+    while (focus.next < focus.queued && !spent) {
+        int position = focus.next++, row = focus.rows[position];
+        if (!focus.lookup(row, path, sizeof path)) continue;
+        int limit = list_limit(position);
+        request_size(path, row, limit, 1);
+    }
+    focus.after = now + IDLE_GAP_MS;
+    return spent;
 }
 
 const Thumbnail *lnr_art_get(const char *path, int index)

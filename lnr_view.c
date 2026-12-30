@@ -200,19 +200,19 @@ static void start(uint16_t *fb,int home,const char *heading,const char *detail) 
         fit(heading,end+40,33,W-end-304,19,ICE,0);
     }
     if (!detail && getenv("TF_DEVICE") && !strcmp(getenv("TF_DEVICE"), "SF3500")) {
-        const char *check = getenv("LNR7_REGISTRO");
+        const char *check = getenv("LNR10_REGISTRO");
         const char *supervisor = getenv("LNR5_SUPERVISOR");
         const char *launch = getenv("LNR6_LAUNCHER");
         const char *policy=getenv("LNR7_LOG_POLICY");
         const int quiet = policy && !strcmp(policy,"v1") && supervisor && !strcmp(supervisor, "wait-v1") &&
                           launch && !strcmp(launch,"event-v1");
         const int ok = quiet && check && (*check=='1' || *check=='q');
-        const char *status = ok ? "BETA 4" :
-            check && !quiet ? LOC("B4 / REVISAR ARRANQUE","B4 / CHECK STARTUP") :
-            check ? LOC("B4 / SIN REGISTRO","B4 / LOG ERROR") :
-                    LOC("B4 / REVISAR PICOARCH","B4 / CHECK PICOARCH");
+        const char *status = ok ? "BETA 5" :
+            check && !quiet ? LOC("BETA 5 / REVISAR ARRANQUE","BETA 5 / CHECK STARTUP") :
+            check ? LOC("BETA 5 / SIN REGISTRO","BETA 5 / LOG ERROR") :
+                    LOC("BETA 5 / REVISAR PICOARCH","BETA 5 / CHECK PICOARCH");
         label(W-26,45,status,16,ok ? CYA : PINK,2);
-    } else label(W-26,45,detail?detail:"BETA 4",16,TEXT,2);
+    } else label(W-26,45,detail?detail:"BETA 5",16,TEXT,2);
     rect(0,433,W,47,0x07071f);
     rect(0,433,W,1,0x473467);
 }
@@ -303,7 +303,9 @@ void lnr_view_options(uint16_t *fb,const LnrOptions *v) {
     icon(9,x+34,392,1,PINK,0x0b0b27);
     int end=x+54;
     if(v->source && *v->source) end=label(end,392,v->source,wide?19:17,CYA,0)+12;
-    fit(v->help,end,392,r-end-12,wide?18:16,TEXT,0);
+    int help_size=wide?18:16;
+    while (help_size>14 && width(v->help,help_size)>r-end-12) --help_size;
+    fit(v->help,end,392,r-end-12,help_size,TEXT,0);
     if(v->inside && v->rows[v->cursor-v->start].editable && !v->edit_time) {
         chevron(31,457,-1,CYA);chevron(50,457,1,CYA);
         label(70,457,LOC("Cambiar","Change"),19,ICE,0);
@@ -443,7 +445,7 @@ void lnr_view_picker(uint16_t *fb, const LnrPicker *v) {
     for (int i=0;i<LNR_PICK_ROWS && i+v->first<v->total;i++) {
         int y=158+45*i, sel=i+v->first==v->current;
         C color=sel?INK:((v->sections&(1u<<i))?CYA:ICE);
-        if(sel) slab(l+9,y-20,r-l-18,40,5,CYA);
+        if(sel) slab(l+9,y-20,r-l-18,40,5,v->order_mode==2?0xffbb4a:CYA);
         fit(v->lines[i],l+23,y,r-l-46,W>640?23:21,color,0);
     }
     if (v->total>LNR_PICK_ROWS) {
@@ -452,7 +454,17 @@ void lnr_view_picker(uint16_t *fb, const LnrPicker *v) {
         rect(r-6,139,2,260,0x514171);
         rect(r-6,139+(260-h)*v->first/(v->total-LNR_PICK_ROWS),2,h,PINK);
     }
-    button(W-260,"A",LOC("Elegir","Select"),CYA);
-    back();
+    if (v->order_mode) {
+        button(24,"A",v->order_mode==2?LOC("Soltar","Drop"):LOC("Mover","Move"),CYA);
+        button(W/4,"X",LOC("Automático","Auto"),0xa7aaff);
+        int x=W/2+6;
+        slab(x,445,62,24,5,0xffbb4a);
+        label(x+31,457,"START",15,INK,1);
+        label(x+72,457,LOC("Guardar","Save"),18,ICE,0);
+        button(W-136,"B",LOC("Cancelar","Cancel"),PINK);
+    } else {
+        button(W-260,"A",LOC("Elegir","Select"),CYA);
+        back();
+    }
     scale(100);
 }

@@ -3,7 +3,20 @@
  * exposing test-only entry points in the shipped library. */
 #include <assert.h>
 #include <unistd.h>
+#include <stdlib.h>
+static int fail_upgrade, fail_new;
+static void *test_realloc(void *ptr, size_t size)
+{
+    int *fail = ptr ? &fail_upgrade : &fail_new;
+    if (*fail && size > 160 * 160 * 3 + 1024) {
+        --*fail;
+        return NULL;
+    }
+    return realloc(ptr, size);
+}
+#define realloc test_realloc
 #include "../lnr_art.c"
+#undef realloc
 #define STB_IMAGE_IMPLEMENTATION
 #include "../stb_image.h"
 
@@ -71,12 +84,11 @@ static const Thumbnail *cold(const char *path, int index, int mode)
     lnr_art_tick(++clock_ms);
     lnr_art_focus(path, index, 80, mode, 0);
     assert(!lnr_art_get(path, index));
-    assert(!lnr_art_tick(clock_ms + 499));
+    assert(!lnr_art_tick(clock_ms += 249) && !lnr_art_ready());
     lnr_art_focus(path, index, 80, mode, 0);
     assert(!lnr_art_get(path, index));
     assert(probes == before && stats == before_stats);
-    clock_ms += 500;
-    assert(lnr_art_tick(clock_ms));
+    assert(lnr_art_tick(++clock_ms) && lnr_art_ready());
     lnr_art_focus(path, index, 80, mode, 0);
     return lnr_art_get(path, index);
 }
@@ -97,11 +109,11 @@ static void test_selection(void)
     bmp(R GAME ".bmp", 100, 255);
     png(B "Another.png");
 
-    /* Moving the cursor even at 499 ms cancels the previous request. */
+    /* Moving the cursor even at 249 ms cancels the previous request. */
     lnr_art_tick(clock_ms = 10);
     lnr_art_focus(two, 1, 80, LNR_ART_BOXES, 0);
     assert(!lnr_art_get(two, 1));
-    clock_ms += 498;
+    clock_ms += 248;
     const Thumbnail *t = cold(one, 0, LNR_ART_BOXES);
     assert(t && t->width == 160 && !t->alpha && probes == 4);
     assert(!lnr_art_tick(++clock_ms));
@@ -110,7 +122,7 @@ static void test_selection(void)
     assert(!lnr_art_tick(++clock_ms));
     lnr_art_focus(one, 0, 80, LNR_ART_BOXES, 0);
     assert(lnr_art_get(one, 0) == t && probes == 4);
-    assert(!lnr_art_tick(clock_ms += 500));
+    assert(!lnr_art_tick(clock_ms += 250));
     lnr_art_leave();
     lnr_art_focus(one, 0, 80, LNR_ART_BOXES, 0);
     assert(lnr_art_get(one, 0) == t && probes == 4);
@@ -138,9 +150,37 @@ static void test_selection(void)
         lnr_art_focus(path, i % 2, 80, LNR_ART_BOXES, 0);
         assert(!lnr_art_get(path, i % 2));
     }
-    assert(probes == before && lnr_art_tick(clock_ms += 500));
+    assert(!lnr_art_tick(clock_ms += 249) && !lnr_art_get(two, 1));
+    assert(probes == before && lnr_art_tick(++clock_ms));
     assert(lnr_art_get(two, 1) && probes == before + 1);
-    puts("PASS 500 ms, cancellation, immediate hits, media choice, transparency");
+    puts("PASS list at 249/250 ms, navigation, immediate hits, media choice, transparency");
+}
+
+static void test_recents(void)
+{
+    lnr_art_reset();
+    const char *path = D GAME ".zip";
+    int before = probes, before_stats = stats;
+    lnr_art_tick(++clock_ms);
+    lnr_art_focus(path, 0, 3, LNR_ART_WHEELS, -1);
+    assert(!lnr_art_get(path, 0));
+    assert(!lnr_art_tick(clock_ms += 249));
+    lnr_art_leave();
+    assert(!lnr_art_tick(++clock_ms));
+    assert(!lnr_art_get(path, 0));
+    lnr_art_focus(path, 0, 3, LNR_ART_WHEELS, -1);
+    assert(!lnr_art_get(path, 0));
+    assert(!lnr_art_tick(clock_ms += 249) && !lnr_art_get(path, 0));
+    assert(probes == before && stats == before_stats);
+    assert(lnr_art_tick(++clock_ms));
+    const Thumbnail *t = lnr_art_get(path, 0);
+    assert(t && t->alpha && probes == before + 1);
+    before_stats = stats;
+    lnr_art_leave();
+    lnr_art_focus(path, 2, 3, LNR_ART_WHEELS, -1);
+    assert(lnr_art_get(path, 2) == t && probes == before + 1 && stats == before_stats);
+    assert(!lnr_art_tick(clock_ms += 250));
+    puts("PASS recents at 249/250 ms, leaving cancels pending I/O, cached re-entry");
 }
 
 static void test_fallbacks(void)
@@ -186,7 +226,7 @@ static void test_fallbacks(void)
     long_name[sizeof long_name - 1] = 0;
     lnr_art_focus(long_name, 0, 1, LNR_ART_IMAGES, 0);
     assert(!lnr_art_get(long_name, 0));
-    assert(!lnr_art_tick(clock_ms += 500));
+    assert(!lnr_art_tick(clock_ms += 250));
     puts("PASS legacy paths, oversized, malformed, long paths, accents, retries");
 }
 
@@ -201,7 +241,7 @@ static void test_absences(void)
             if (!pass) {
                 assert(!cold(path, i, LNR_ART_BOXES));
             } else {
-                assert(!lnr_art_tick(clock_ms += 500));
+                assert(!lnr_art_tick(clock_ms += 250));
                 lnr_art_focus(path, i, 80, LNR_ART_BOXES, 0);
                 assert(!lnr_art_get(path, i));
             }
@@ -233,7 +273,12 @@ static void test_grid(void)
     assert(t && t->width == 250 && t->alpha[62499] == 136);
     int before = probes;
     for (int frame = 0; frame < 64; ++frame) {
-        int due = lnr_art_tick(clock_ms += 500);
+        /* Only the first new cell waits. Continue one decode per redraw. */
+        if (frame == 1) {
+            assert(!lnr_art_tick(clock_ms += 249));
+            assert(!lnr_art_get(paths[63], 63) && probes == before);
+        }
+        int due = lnr_art_tick(++clock_ms);
         assert(due == (frame != 0));
         lnr_art_focus(paths[63], 63, 64, LNR_ART_BOXES, 64);
         int ready = 0;
@@ -269,14 +314,195 @@ static void test_grid(void)
     puts("PASS LRU byte eviction and cleanup");
 }
 
+/* A 40-row synthetic listing. One shared translucent file on disk,
+ * independent cache keys, deterministic ticks and no console paths. */
+enum { LIST_ROWS = 40 };
+static char test_paths[LIST_ROWS][96];
+static int stale_row = -1;
+static int test_lookup(int row, char *out, size_t capacity)
+{
+    assert(row >= 0 && row < LIST_ROWS);
+    if (row == stale_row) return 0;
+    int n = snprintf(out, capacity, "%s", test_paths[row]);
+    return n > 0 && (size_t)n < capacity;
+}
+
+static const Thumbnail *move_to(int row)
+{
+    lnr_art_tick(clock_ms += 17);
+    lnr_art_list(test_paths[row], row, LIST_ROWS, LNR_ART_BOXES, test_lookup);
+    return lnr_art_get(test_paths[row], row);
+}
+
+static const Thumbnail *settle(int row)
+{
+    int before = probes, before_stats = stats;
+    assert(!lnr_art_tick(clock_ms += 249));
+    lnr_art_get(test_paths[row], row);
+    assert(!lnr_art_idle() && probes == before && stats == before_stats);
+    assert(lnr_art_tick(++clock_ms));
+    const Thumbnail *t = lnr_art_get(test_paths[row], row);
+    assert(!lnr_art_idle());
+    return t;
+}
+
+static void drain_window(void)
+{
+    for (int step=0; step<16; ++step) {
+        int before = probes;
+        assert(!lnr_art_tick(clock_ms += 49) && !lnr_art_idle());
+        assert(!lnr_art_tick(++clock_ms));
+        int loaded = lnr_art_idle();
+        assert(!lnr_art_idle() && probes - before == 4 * loaded);
+        assert(allocated + sizeof cache + (map_count + 7)/8 <= LNR_ART_LIST_BYTES);
+    }
+    assert(focus.next == focus.queued);
+}
+
+static void check_window(int selection, int direction)
+{
+    int before = probes;
+    for (int i = -5; i <= 10; ++i) {
+        Entry *e = find(test_paths[selection + direction * i]);
+        assert(e && e->pinned);
+        assert(e->thumb.data[0] == 0xf800 && e->thumb.alpha[0] == 136);
+        assert(e->thumb.width == (abs(i) < 2 ? 330 : 160));
+        assert(e->reduced == (abs(i) >= 2));
+    }
+    assert(probes == before);
+}
+
+static void test_directional_list(void)
+{
+    lnr_art_reset();
+    for (int i=0; i<LIST_ROWS; ++i) {
+        char file[96];
+        snprintf(test_paths[i], sizeof test_paths[i], D "List%02d.zip", i);
+        snprintf(file, sizeof file, B "List%02d.bmp", i);
+        if (!i) bmp(file, 400, 136);
+        else assert(!link(B "List00.bmp", file));
+    }
+    int before = probes, before_stats = stats;
+    for (int i = 0; i <= 12; ++i) {
+        assert(!move_to(i));
+        assert(!lnr_art_idle());
+    }
+    assert(probes == before && stats == before_stats);
+    const Thumbnail *t = settle(12);
+    assert(t && t->width == 330 && probes == before + 4);
+    assert(focus.rows[0] == 13 && focus.rows[1] == 11 && focus.rows[14] == 22);
+    drain_window();
+    assert(probes == before + 16 * 4);
+    check_window(12, 1);
+    size_t bytes = allocated + sizeof cache + (map_count + 7)/8;
+    before = probes;
+    before_stats = stats;
+    for (int i=7; i<=22; ++i) {
+        t = move_to(i);
+        assert(t && t->width == (abs(i-12) < 2 ? 330 : 160));
+        assert(!lnr_art_idle());
+    }
+    assert(probes == before && stats == before_stats);
+    t = settle(22);
+    assert(t && t->width == 330 && probes == before + 4);
+    /* Reverse before the previous prefetch queue gets a turn. */
+    t = move_to(15);
+    assert(t && t->width == 160);
+    assert(settle(15)->width == 330);
+    assert(focus.rows[0] == 14 && focus.rows[1] == 16 && focus.rows[14] == 5);
+    drain_window();
+    check_window(15, -1);
+    assert(!find(test_paths[23]));
+    /* Failure to grow the selected image must preserve the small hit. */
+    t = move_to(9);
+    assert(t && t->width == 160);
+    fail_upgrade = 2;
+    before = probes;
+    t = settle(9);
+    assert(!fail_upgrade && t && t->width == 160 && t->alpha[0] == 136);
+    assert(probes == before + 4 && compact_side == 96);
+    assert(!lnr_art_tick(clock_ms += 500) && !lnr_art_idle());
+    assert(allocated + sizeof cache <= LNR_ART_CACHE_BYTES);
+    lnr_art_relist();
+    assert(!compact_side);
+    /* Stale listing and modal exit both cancel all pending work. */
+    assert(!move_to(35));
+    assert(settle(35));
+    stale_row = 35;
+    before = probes;
+    assert(!lnr_art_tick(clock_ms += 100) && !lnr_art_idle());
+    assert(probes == before && !focus.active);
+    stale_row = -1;
+    assert(allocated + sizeof cache <= LNR_ART_CACHE_BYTES);
+    assert(move_to(35));
+    lnr_art_leave();
+    assert(!lnr_art_tick(clock_ms += 600) && !lnr_art_idle());
+    assert(probes == before);
+    /* Ordinary list, Recents, grid and disabled media cannot prefetch. */
+    for (int cells = -1; cells <= 1; ++cells) {
+        lnr_art_focus(test_paths[35], 35, LIST_ROWS, LNR_ART_BOXES, cells);
+        lnr_art_tick(clock_ms += 1000);
+        assert(!lnr_art_idle() && probes == before);
+    }
+    lnr_art_list(test_paths[35], 35, LIST_ROWS, LNR_ART_OFF, test_lookup);
+    lnr_art_tick(clock_ms += 1000);
+    assert(!lnr_art_idle() && !lnr_art_get(test_paths[35], 35) && probes == before);
+    lnr_art_reset();
+    printf("PASS SF3500 list, 16 instant hits, 3 full + 13 small, %zu bytes, "
+           "reverse, promotion, allocation failure and cancellation\n", bytes);
+}
+
+static void test_memory_pressure(void)
+{
+    lnr_art_reset();
+    assert(!move_to(12) && settle(12));
+    drain_window();
+    assert(move_to(16)->width == 160);
+    /* One allocation failure during promotion. Reuse the already decoded
+     * scratch and keep the original set of sixteen in the lower budget. */
+    fail_upgrade = 1;
+    int before = probes;
+    assert(settle(16)->width == 330 && compact_side == 96);
+    assert(!fail_upgrade && probes == before + 4);
+    drain_window();
+    for (int i=11;i<=26;i++) {
+        Entry *e=find(test_paths[i]);
+        assert(e && e->thumb.width == (i==16 ? 330 : 96));
+        assert(e->thumb.alpha && e->thumb.alpha[0] == 136);
+    }
+    size_t bytes = allocated + sizeof cache + (map_count + 7)/8;
+    assert(bytes <= LNR_ART_CACHE_BYTES);
+    /* Fail a new allocation in the idle queue. Do not lose the centre. */
+    lnr_art_reset();
+    assert(!move_to(12) && settle(12));
+    fail_new = 1;
+    drain_window();
+    assert(!fail_new && compact_side == 96 && find(test_paths[12])->thumb.width == 330);
+    assert(find(test_paths[13])->thumb.width == 96);
+    assert(allocated + sizeof cache <= LNR_ART_CACHE_BYTES);
+    /* Even a first selection with no hit can fall back to a small image. */
+    lnr_art_reset();
+    assert(!move_to(12));
+    fail_new = 2;
+    before = probes;
+    assert(settle(12)->width == 96 && !fail_new && probes == before + 4);
+    assert(!lnr_art_tick(clock_ms += 250) && !lnr_art_idle());
+    lnr_art_reset();
+    printf("PASS 768 KiB fallback, 1 full + 15 small, %zu bytes, "
+           "retry without a second read, existing image kept on failure\n", bytes);
+}
+
 int main(void)
 {
     directory("roms"); directory(D); directory(D "media");
     directory(B); directory(I); directory(W); directory(R);
     directory(B "A"); directory(D "Imgs");
     test_selection();
+    test_recents();
     test_fallbacks();
     test_absences();
     test_grid();
+    test_directional_list();
+    test_memory_pressure();
     return 0;
 }

@@ -264,6 +264,7 @@ void render_battery_colors(uint16_t *framebuffer, int pct, uint16_t bg_color,
     pct = 100;
   extern int frogui_battery_charging(void);
   extern int frogui_battery_color_mode(void);
+  extern int frogui_battery_low(int pct);
   int charging = frogui_battery_charging();
 
   /* Colour mode follows the level even on an empty battery. Charging is
@@ -289,6 +290,8 @@ void render_battery_colors(uint16_t *framebuffer, int pct, uint16_t bg_color,
   else
     fillcol = charging ? green : ((pct <= 15) ? 0xF800 /*red*/ : accent_color);
   if (color_mode) outline = fillcol;
+  int low = frogui_battery_low(pct);
+  if (low) outline = fillcol = 0xf800;
 
   /* body outline (rounded), hollow */
   int r = UI_S(3);
@@ -309,9 +312,16 @@ void render_battery_colors(uint16_t *framebuffer, int pct, uint16_t bg_color,
     render_fill_rect(framebuffer, x + pad, y + pad, fw, bh - 2 * pad, fillcol);
 
   /* Charging bolt: a small lightning glyph centered on the body. */
-  if (charging && !compact) {
+  if (low && !charging) {
+    /* Contrast as well as colour. Keep the symbol in the empty half. */
+    int cx=x+2*bw/3, cy=y+bh/2;
+    int size=bh>=12 ? 2 : 1;
+    render_fill_rect(framebuffer,cx,cy-2*size,size,2*size,0xffff);
+    render_fill_rect(framebuffer,cx,cy+size,size,size,0xffff);
+  }
+  if (charging && (!compact || low)) {
     int cx = x + bw / 2, cy = y + bh / 2;
-    uint16_t bolt = compact ? outline : 0xFFFF;
+    uint16_t bolt = 0xFFFF;
     int s = UI_S(1);
     if (s < 1)
       s = 1;
@@ -358,11 +368,11 @@ void render_header(uint16_t *framebuffer, const char *title) {
   }
 }
 
-/* TreeFrogLNR beta 4. Fixed pixel lettering: no theme files, new font sizes
+/* TreeFrogLNR beta 5. Fixed pixel lettering: no theme files, new font sizes
  * or SD reads. Shared by the tab bar and the stock Horizontal home page. */
 static void lnr_word(uint16_t *fb, int x, int y, const char *word, uint16_t ink) {
   static const uint8_t rows['T' - '0' + 1][7] = {
-    ['3'-'0'] = {30,1,1,14,1,1,30},      ['A'-'0'] = {14,17,17,31,17,17,17},
+    ['5'-'0'] = {31,16,16,30,1,1,30}, ['A'-'0'] = {14,17,17,31,17,17,17},
     ['B'-'0'] = {30,17,17,30,17,17,30}, ['E'-'0'] = {31,16,16,30,16,16,31},
     ['F'-'0'] = {31,16,16,30,16,16,16}, ['G'-'0'] = {14,17,16,23,17,17,14},
     ['L'-'0'] = {16,16,16,16,16,16,31}, ['N'-'0'] = {17,25,25,21,19,19,17},
@@ -408,7 +418,7 @@ static void lnr_badge(uint16_t *fb, int right, int top, int height, int room) {
   if (tag) {
     render_rounded_rect(fb, right - tag, top, tag, height, 6, mint);
     render_fill_rect(fb, right - tag, top, 6, height, mint);
-    lnr_word(fb, right - tag + 7, y, tag == 78 ? "BETA 4" : "B4", navy);
+    lnr_word(fb, right - tag + 7, y, tag == 78 ? "BETA 5" : "B5", navy);
   }
 }
 

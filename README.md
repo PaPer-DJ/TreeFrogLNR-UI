@@ -1,22 +1,22 @@
 # TreeFrogLNR-UI
 
-**v0.1.0-beta.4 · Beta pública para SF3500** · [Descarga e instalación](https://github.com/PaPer-DJ/TreeFrogLNR/releases/tag/lnr-v0.1.0-beta.4) · [Guía visual de LaNaveRETRO](https://github.com/PaPer-DJ/TreeFrogLNR#readme)
+**v0.1.0-beta.5 · Beta pública para SF3500** · [Descarga e instalación](https://github.com/PaPer-DJ/TreeFrogLNR/releases/tag/lnr-v0.1.0-beta.5) · [Guía visual de LaNaveRETRO](https://github.com/PaPer-DJ/TreeFrogLNR#readme)
 
 Este es el menú de [TreeFrogLNR](https://github.com/PaPer-DJ/TreeFrogLNR) de LaNaveRETRO. La rama `lnr` parte de [FrogUI](https://github.com/tzubertowski/FrogUI/tree/77ebbd5da4214b557534388922a4dd416171229f), la revisión usada por TreeFrogUI v2.0.0_g. Para instalar la beta utiliza el paquete del proyecto principal. El menú necesita el lanzador, PicoArch y los recursos de la misma versión.
 
-## Novedades de la beta.4
+## Qué cambia en la SF3500
 
-- **Biblioteca → Volver a la lista** recupera el juego desde el que saliste. Viene activado. **Favoritos primero** ordena tus juegos marcados al principio de la lista si lo activas.
-- **Sistema → Registros** ofrece Apagados, Solo errores, Rendimiento y Completo. El valor inicial es Apagados. Las partidas y los estados siguen disponibles. **Sistema → Versión del menú** identifica esta compilación.
-- **Partidas → Prioridad arcade** permite comparar Normal y Alta en los núcleos FBA compatibles de CPS1 y Neo Geo en la SF3500. El lanzador y el contador de rendimiento forman parte del [proyecto principal](https://github.com/PaPer-DJ/TreeFrogLNR).
-- El indicador LNR comparte la última lectura durante un minuto en la SF3500. Se ocultan las alternativas de fábrica que fallaron al arrancar o dejaron los controles sin respuesta en las pruebas.
-- Si la portada indica **REVISAR ARRANQUE** o **REVISAR PICOARCH**, comprueba que copiaste el paquete completo en la raíz y reinicia la consola.
+- **START → Partidas → Velocidad Sondeo**. Rápida (LNR) consulta los botones de juego y la cruceta cada 4 ms y conserva pulsaciones breves hasta la lectura del núcleo. Clásica (Stock) recupera los 8 ms de TreeFrogUI. Es el intervalo de sondeo de PicoArch. El ritmo del juego y del hardware puede variar.
+- **Turbo LNR** está activado de inicio en juegos compatibles de PicoArch. Ajusta la sincronización de audio y las esperas. Es independiente del sondeo. **Núcleo** respeta el formato que comunica el juego. Al elegir 4:3 o 16:9, el lanzador y PicoArch de la beta.5 mantienen tu elección al cargar configuraciones antiguas.
+- **START → Biblioteca → Ordenar sistemas**. Usa (A) para coger y soltar, la cruceta para mover, START para guardar, (B) para cancelar o (X) para recuperar el orden por familias. **SELECT** en un juego muestra las alternativas del sistema antes de la lista general. Para PlayStation, PCSX4ALL sigue como predeterminado y PCSX ReARMed es la primera alternativa instalada.
+- **Avance al reiniciar** empieza en 5 s. Cambia en pasos de 5 s, mantén (X) para minutos o (Y) para horas. Un valor de 0 s desactiva la compensación. Las preferencias anteriores en minutos mayores que cero se conservan.
+- **Volver a la lista** recupera tu juego al salir. **Favoritos primero** es opcional. **Sistema → Registros** arranca en Apagados. Si ves **REVISAR ARRANQUE** o **REVISAR PICOARCH**, copia el paquete completo y reinicia.
 
 ## Pantalla, manuales y partidas
 
 - En **Juegos → Sistemas**, pulsa **Y** o **L2** para alternar entre la lista con vista previa y la rejilla de iconos. Ambos modos de Retrowave conservan el sistema seleccionado. También puedes elegir la vista y el paquete de iconos en **Ajustes → Biblioteca**. Dentro de un sistema, **Y** sigue gestionando los favoritos.
-- Las carátulas aprovechan hasta **348 × 330 píxeles** en la SF3500 y **276 × 330** en las pantallas de 640 × 480. Se conserva la proporción. El contador pasa a la cabecera y el título se muestra una sola vez. Las carátulas nuevas mantienen la espera de 500 ms. Los iconos de sistemas en lista esperan 120 ms y comparten la caché con la rejilla.
-- **Ajustes → Pantalla y sonido → Indicador de batería** permite elegir entre el icono original de la consola y el indicador LNR. En la SF3500, el modo LNR actualiza la estimación como máximo una vez por minuto. Si el sensor no responde, se conserva el indicador original. **Color por nivel** usa rojo por debajo del 30 %, azul del 30 al 69 % y verde a partir del 70 % o durante la carga. El icono original lo actualiza la consola cuando cambia la carga.
+- Las carátulas aprovechan hasta **348 × 330 píxeles** en la SF3500 y **276 × 330** en las pantallas de 640 × 480. Se conserva la proporción. El contador pasa a la cabecera y el título se muestra una sola vez. Los iconos de sistemas en lista esperan 120 ms y comparten la caché con la rejilla.
+- **Ajustes → Pantalla y sonido → Indicador de batería** permite elegir entre el icono original de la consola y el indicador LNR. En la SF3500, el modo LNR actualiza la estimación como máximo una vez por minuto. Si el sensor no responde, se conserva el indicador original. **Color por nivel** en la SF3500 usa rojo hasta el 38 % incluido, azul del 39 al 69 % y verde a partir del 70 % o durante la carga. El icono original lo actualiza la consola cuando cambia la carga.
 - **Ajustes → Partidas** incluye **Audio del juego** (Estéreo o Mono) y **Formato de pantalla** (Núcleo, 4:3 o 16:9). Con el PicoArch de esta beta, Mono mezcla ambos canales para el altavoz. En GB350, el formato se configura al pausar. La reanudación rápida y el autoguardado con carga automática empiezan desactivados y respetan las preferencias guardadas.
 - En la lista de juegos, pulsa **SELECT** sobre una ROM para consultar su manual si lo tienes. Por ejemplo, guarda `BC Racers (USA).pdf` en `roms/32x/media/manuals/` junto a la colección. El menú busca el PDF al abrir las opciones.
 
@@ -24,7 +24,7 @@ Este es el menú de [TreeFrogLNR](https://github.com/PaPer-DJ/TreeFrogLNR) de La
 
 - Retrowave-LNR presenta la portada, la lista y los ajustes con iconos, ayuda contextual y texto adaptado a 854 × 480 y 640 × 480. Los recursos de Atkinson Hyperlegible Bold, el esquema y el perfil están en el repositorio principal. El español adicional se instala en `frogui/lang/lnr/es_ES.json`.
 - En **Ajustes → Biblioteca → Imágenes de juego** se elige Clásico, Cajas, Capturas, Logos o Sin imagen. Cajas es la selección inicial. Para `roms/32x/BC Racers (USA).zip` se busca `BC Racers (USA).png` dentro de `media/boxes`, `media/images` o `media/wheels` del mismo sistema, según la opción. Se conservan `.res` y las rutas anteriores. El selector de Recientes da prioridad a la captura de la partida.
-- Una imagen nueva espera **500 ms** desde el último cambio de selección. La caché responde al instante. La cuadrícula da prioridad al juego seleccionado y resuelve como máximo una entrada nueva por fotograma. La caché de miniaturas tiene un presupuesto de 768 KiB. Las ausencias se recuerdan en RAM en la lista actual. El decodificador limita la entrada a 2.097.152 píxeles y 8.192 por lado. Se admite también RGB565 crudo de 250 × 250.
+- Si la imagen falta en memoria, la espera es de **250 ms** tras la última selección. En la lista de SF3500 se reservan hasta **2 MiB** para precargar, en pausas de navegación, hasta diez entradas en el sentido de avance y cinco en el inverso. Las miniaturas en memoria se muestran al instante. La cuadrícula da prioridad al juego seleccionado y resuelve como máximo una entrada nueva por fotograma. La caché de miniaturas tiene un presupuesto de 768 KiB. Las ausencias se recuerdan en RAM en la lista actual. El decodificador limita la entrada a 2.097.152 píxeles y 8.192 por lado. Se admite también RGB565 crudo de 250 × 250.
 - Las fuentes se reservan al tamaño del archivo. Los alfabetos de respaldo se cargan bajo demanda. Cambiar de diseño conserva las preferencias de reanudación y autoguardado.
 
 ## Compilar el menú
@@ -48,7 +48,7 @@ El compilador incluye la fecha en la pantalla de información. Con el SDK indica
 
 ## Pruebas de desarrollo
 
-Ejecuta `sh tests/lnr_art.sh` con un compilador C nativo para comprobar los límites de 499 y 500 ms, cancelación, rutas, transparencia, errores y expulsión de imágenes de la caché. `python3 tests/test_translations.py` comprueba las claves de reasignación. Ejecuta `sh tests/lnr_manual.sh` para comprobar los PDF por juego y las colecciones anidadas. La prueba `tests/test_render_theme.c` se ejecuta desde `sdcard/frogui` del repositorio principal, donde están los esquemas originales.
+Ejecuta `sh tests/lnr_d10.sh` para comprobar los ajustes de beta.5, el orden, la batería y la selección de núcleos. Usa `sh tests/lnr_art.sh` con un compilador C nativo para comprobar los límites de 249 y 250 ms, cancelación, rutas, transparencia, errores y expulsión de imágenes de la caché. `python3 tests/test_translations.py` comprueba las claves de reasignación. Ejecuta `sh tests/lnr_manual.sh` para comprobar los PDF por juego y las colecciones anidadas. La prueba `tests/test_render_theme.c` se ejecuta desde `sdcard/frogui` del repositorio principal, donde están los esquemas originales.
 
 FrogUI es obra de Tomasz Zubertowski, Desoxyn, Q_ta y demás colaboradores. Esta adaptación mantiene la [licencia de la interfaz](LICENSE) [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/deed.es). Cada dependencia conserva su licencia.
 

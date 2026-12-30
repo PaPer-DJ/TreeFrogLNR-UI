@@ -1,6 +1,7 @@
 #ifndef LNR_BATTERY_MINUTE_H
 #define LNR_BATTERY_MINUTE_H
 #include <stdio.h>
+#define D10_BATT_LOW 38
 #include <unistd.h>
 #include <string.h>
 #ifndef D6_BATT_CACHE
@@ -14,6 +15,18 @@ static int d6_gauge_value(int raw) {
     if (raw <= 153) return (raw-64)*50/89;
     if (raw < 180) return 50+(raw-153)*50/27;
     return 100;
+}
+/* Retain the ADC calibration and the shared minute sample. Do not mask
+ * entry into the low range, even if it is only a single percentage point.
+ * On battery, damp upward voltage rebounds after a load change. */
+static inline int d10_gauge_filter(D6Gauge old, int next, int charging, long long age) {
+    if (old.pct < 0 || age >= 180000 || old.plug != charging) return next;
+    if (next <= D10_BATT_LOW && next < old.pct) return next;
+    if (charging && next == 100) return next;
+    int diff = next - old.pct;
+    if (diff >= -2 && diff <= 2) return old.pct;
+    if (!charging && diff > 0) return old.pct + diff / 3;
+    return next;
 }
 static int d6_gauge_update(long long now, int (*adc)(int), int *plug, long long *due) {
     static D6Gauge state={-1,-1,0};
@@ -37,13 +50,9 @@ static int d6_gauge_update(long long now, int (*adc)(int), int *plug, long long 
             state.pct=-1; state.plug=0; state.stamp=now;
             return -1;
         }
-        int next=d6_gauge_value(raw), chg=adc(1)>=64;
-        int diff=next-state.pct;
-        /* Ignore two-point ADC jitter. Follow genuine changes, plug changes,
-         * deep discharge, full charge and long periods away immediately. */
-        if (age<180000 && state.pct>10 && state.pct<100 && next>10 && next<100 &&
-            state.plug==chg && diff>=-2 && diff<=2)
-            next=state.pct;
+        int power=adc(1);
+        int chg=power<0 ? state.plug : power>=64;
+        int next=d10_gauge_filter(state,d6_gauge_value(raw),chg,age);
         state=(D6Gauge){now,next,chg};
         FILE *f=fopen(D6_BATT_CACHE ".new","wb");
         if (f) {

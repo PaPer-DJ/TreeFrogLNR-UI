@@ -2,10 +2,10 @@
  * Negative IDs are links to another page, never settings array indices. */
 enum { LNR_RECENTS=-1, LNR_ADVANCED=-2, LNR_STYLE=-3, LNR_CLOCK=-4 };
 static const int lnr_pages[][11] = {
-    {ROW_MEDIA,ROW_SYSTEMS_VIEW,ROW_RETURN_LIST,ROW_FAV_FIRST,ROW_ICONS,ROW_HIDEEXT,ROW_HIDEEMPTY,ROW_SOURCE,LNR_RECENTS,LNR_ADVANCED},
+    {ROW_MEDIA,ROW_SYSTEMS_VIEW,ROW_SYSTEM_ORDER,ROW_RETURN_LIST,ROW_FAV_FIRST,ROW_ICONS,ROW_HIDEEXT,ROW_HIDEEMPTY,ROW_SOURCE,LNR_RECENTS,LNR_ADVANCED},
     {ROW_THEME,ROW_FONT,ROW_SIZE,ROW_ANIM,ROW_NAMES,LNR_STYLE},
     {ROW_BRIGHT,ROW_VOLUME,ROW_SOUNDS,ROW_STOCKBAT,ROW_BATCOLOR},
-    {ROW_RESUME,ROW_AUTO,ROW_GAME_AUDIO,ROW_GAME_ASPECT,ROW_ARCADE_PRIORITY,LNR_CLOCK},
+    {ROW_RESUME,ROW_AUTO,ROW_GAME_AUDIO,ROW_GAME_ASPECT,ROW_LNR_TURBO,ROW_LNR_INPUT,LNR_CLOCK},
     {ROW_REMAP},
     {ROW_LANGUAGE,ROW_APPS,ROW_OPEN_APPS,ROW_SLEEP,ROW_LOG_LEVEL,ROW_VERSION},
     {ROW_SWITCHER,ROW_ROUND,ROW_RECENT},
@@ -19,8 +19,7 @@ static int lnr_rows(int *rows) {
     int page=lnr_page_id(),n=0;
     for (int i=0;i<11 && lnr_pages[page][i];i++) {
         int id=lnr_pages[page][i];
-        if (id==ROW_ARCADE_PRIORITY && !d4_on_sf3500()) continue;
-        if (id!=ROW_OPEN_APPS || settings_apps_in_settings) rows[n++]=id;
+        if (settings_row_available(id)) rows[n++]=id;
     }
     if (lnr_cursors[page]>=n) lnr_cursors[page]=n-1;
     return n;
@@ -32,11 +31,14 @@ static const char *lnr_setting_name(int id) {
     case LNR_STYLE:return LNR_TEXT("Personalizar","Customize");
     case LNR_CLOCK:return LNR_TEXT("Reloj emulado","Emulated clock");
     case ROW_FAV_FIRST:return LNR_TEXT("Favoritos primero","Favorites first");
-    case ROW_ARCADE_PRIORITY:return LNR_TEXT("Prioridad arcade","Arcade priority");
+    case ROW_LNR_INPUT:return LNR_TEXT("Velocidad Sondeo","Polling rate");
+    case ROW_LNR_TURBO:return "Turbo LNR";
     case ROW_RETURN_LIST:return LNR_TEXT("Volver a la lista","Return to game list");
     case ROW_MEDIA:return LNR_TEXT("Imágenes de juego","Game images");
+    case ROW_SYSTEM_ORDER:return LNR_TEXT("Ordenar sistemas","Sort systems");
     case ROW_SYSTEMS_VIEW:return LNR_TEXT("Vista de sistemas","Systems view");
     case ROW_GAME_AUDIO:return LNR_TEXT("Audio del juego","Game audio");
+    case ROW_BUMP:return LNR_TEXT("Avance al reiniciar","Advance on restart");
     case ROW_GAME_ASPECT:return LNR_TEXT("Formato de pantalla","Game aspect ratio");
     case ROW_STOCKBAT:return LNR_TEXT("Indicador de batería","Battery indicator");
     case ROW_BATCOLOR:return LNR_TEXT("Color por nivel","Colour by level");
@@ -59,7 +61,6 @@ static const char *lnr_setting_name(int id) {
         case ROW_SOUNDS:return "Sonidos del menú";
         case ROW_VOLUME:return "Volumen";
         case ROW_AUTO:return "Autoguardado y carga";
-        case ROW_BUMP:return "Avance al reiniciar";
         case ROW_DATE:return "Fecha y hora";
         case ROW_SLEEP:return "Desactivar suspensión";
         case ROW_REBUILD:return "Reconstruir caché";
@@ -70,7 +71,7 @@ static const char *lnr_setting_name(int id) {
 static int lnr_editable(int id) {
     if(id<0) return 0;
     switch(settings_rows[id].type) {
-    case RT_HEADER: case RT_INFO: case RT_ACTION: case RT_CACHE_REBUILD:
+    case RT_ORDER: case RT_HEADER: case RT_INFO: case RT_ACTION: case RT_CACHE_REBUILD:
     case RT_OPEN_APPS: case RT_RTC_TIME: case RT_RTC_SYNC: case RT_OTG_STATUS:return 0;
     default:return 1;
     }
@@ -78,7 +79,13 @@ static int lnr_editable(int id) {
 static const char *lnr_help_for(int id) {
     switch(id) {
     case ROW_FAV_FIRST:return LNR_TEXT("Los favoritos encabezan cada lista","Pin favourites to the top of each list");
-    case ROW_ARCADE_PRIORITY:return LNR_TEXT("Da preferencia a FBA en CPS1 y Neo Geo","Give FBA priority on CPS1 and Neo Geo");
+    case ROW_LNR_INPUT:
+        return lnr_input_classic ? LNR_TEXT("Sondeo estándar de TreeFrogUI (8 ms)","Standard TreeFrogUI polling (8 ms)")
+                                 : LNR_TEXT("Mejora tiempo de respuesta de los botones","Improves button response time");
+    case ROW_LNR_TURBO:
+        if (lnr_turbo==TURBO_AUTO) return LNR_TEXT("Solo FBA 2012 de CPS1 y Neo Geo","Only FBA 2012 for CPS1 and Neo Geo");
+        if (lnr_turbo==TURBO_OFF) return LNR_TEXT("Audio y espera originales de PicoArch","Original audio and pacing in PicoArch");
+        return LNR_TEXT("Audio y espera adaptativos en PicoArch","Adaptive audio and pacing in PicoArch");
     case ROW_RETURN_LIST:return LNR_TEXT("Al salir, se selecciona el mismo juego","On exit, highlight the same game");
     case ROW_MEDIA:
         if(lnr_media==LNR_ART_OFF)return LNR_TEXT("Sin lecturas de carátulas","Skip artwork lookups");
@@ -97,6 +104,9 @@ static const char *lnr_help_for(int id) {
     case ROW_FONT:return LNR_TEXT("Se conservan los alfabetos adicionales","Extra scripts use fallback fonts");
     case ROW_ANIM:return LNR_TEXT("Transiciones y movimiento de selección","Transitions and selection motion");
     case ROW_REBUILD:return LNR_TEXT("Renueva las listas e imágenes","Refresh file and artwork lists");
+    case ROW_BUMP:
+        return d4_on_sf3500() ? LNR_TEXT("5 s · Mantén (X) para min o (Y) para h","5 s · Hold (X) for min or (Y) for hours")
+                              : LNR_TEXT("Suma minutos al encender. 0 desactiva","Add minutes on startup. 0 turns it off");
     case ROW_DATE:return LNR_TEXT("(A) Editar la fecha y la hora","(A) Edit date and time");
     case ROW_SYNC:return LNR_TEXT("Sincroniza con un archivo USB","Sync from a USB file");
     case ROW_RESUME:return LNR_TEXT("Continúa al encender la consola","Continue at startup");
@@ -107,11 +117,12 @@ static const char *lnr_help_for(int id) {
                          : LNR_TEXT("Canales separados para auriculares","Separate channels for headphones");
     case ROW_GAME_ASPECT:
         if(!settings_row_enabled(&settings_rows[id]))return LNR_TEXT("En GB350 se ajusta al pausar el juego","On GB350, adjust in the pause menu");
-        if(lnr_aspect==1)return LNR_TEXT("Fuerza 4:3 con bandas si hacen falta","Force 4:3 with bars if needed");
-        if(lnr_aspect==2)return LNR_TEXT("Fuerza 16:9. Puede estirar la imagen","Force 16:9. May stretch the picture");
+        if(lnr_aspect==1)return LNR_TEXT("PicoArch fuerza 4:3 al iniciar cada juego","PicoArch forces 4:3 at every launch");
+        if(lnr_aspect==2)return LNR_TEXT("PicoArch fuerza 16:9 al iniciar cada juego","PicoArch forces 16:9 at every launch");
         return LNR_TEXT("Usa la proporción indicada por el núcleo","Use the aspect reported by the core");
     case ROW_NAMES:return LNR_TEXT("Nombres completos de las consolas","Use full system names");
     case ROW_THEME:return LNR_TEXT("Cambia el aspecto del lanzador","Choose the launcher theme");
+    case ROW_SYSTEM_ORDER:return LNR_TEXT("Orden por familias o personalizado","Automatic by family or custom order");
     case ROW_SYSTEMS_VIEW:return LNR_TEXT("(Y) o (L2) alternan lista e iconos","(Y) or (L2) toggles list and icons");
     case ROW_ICONS:return LNR_TEXT("Para la lista y la rejilla de sistemas","For the systems list and grid");
     case ROW_STOCKBAT:
@@ -121,6 +132,9 @@ static const char *lnr_help_for(int id) {
     case ROW_BATCOLOR:
         if(settings_stock_battery)return LNR_TEXT("Elige el indicador LNR para activarlo","Select the LNR indicator to enable it");
         if(frogui_battery_pct()<0)return LNR_TEXT("Sin lectura del sensor de batería","Battery sensor data unavailable");
+        if(d4_on_sf3500()) return settings_battery_color ?
+            LNR_TEXT("Rojo hasta 38 %, azul 39-69 %, verde 70 %+", "Red to 38%, blue 39-69%, green 70%+") :
+            LNR_TEXT("Color del tema. Rojo al 38 % o menos","Theme colour. Red at 38% or below");
         return settings_battery_color ?
             LNR_TEXT("Rojo <30 %, azul 30-69 %, verde 70 %+", "Red <30%, blue 30-69%, green 70%+") :
             LNR_TEXT("Color del tema. Rojo con batería baja","Theme colour. Red for low battery");
@@ -174,6 +188,21 @@ static const char *lnr_layout_label(void) {
     return LNR_TEXT("Lista","List");
 }
 
+static void rtc_bump_label(char *out,size_t cap) {
+    int s=settings_rtc_bump_seconds;
+    if (!d4_on_sf3500()) snprintf(out,cap,"%d min",s/60);
+    else if (!s) snprintf(out,cap,"%s",LNR_TEXT("0 s · Desactivado","0 s · Off"));
+    else if (s<60) snprintf(out,cap,"%d s",s);
+    else if (s%3600==0) snprintf(out,cap,"%d h",s/3600);
+    else if (s<3600) snprintf(out,cap,"%d min %02d s",s/60,s%60);
+    else snprintf(out,cap,"%02d:%02d:%02d",s/3600,s/60%60,s%60);
+}
+
+static const char *lnr_input_label(void) {
+    return lnr_input_classic ? LNR_TEXT("Clásica (Stock)","Classic (Stock)")
+                             : LNR_TEXT("Rápida (LNR)","Fast (LNR)");
+}
+
 static void lnr_option_value(int id,char *out,size_t cap) {
     const SRow *r=&settings_rows[id];
     const char *s="";
@@ -182,6 +211,12 @@ static void lnr_option_value(int id,char *out,size_t cap) {
     case RT_INFO:s=LNR_RELEASE;break;
     case RT_MEDIA:s=lnr_media_name();break;
     case RT_CHOICE:
+        if(id==ROW_LNR_INPUT) s=lnr_input_label();
+        if(id==ROW_LNR_TURBO) {
+            static const char *const es[]={"Activado","Automático","Desactivado"};
+            static const char *const en[]={"Enabled","Automatic","Disabled"};
+            s=(lnr_es()?es:en)[lnr_turbo];
+        }
         if(id==ROW_LOG_LEVEL) {
             static const char *const es[]={"Apagados","Solo errores","Rendimiento","Completo"};
             static const char *const en[]={"Off","Errors only","Performance","Full"};
@@ -209,13 +244,14 @@ static void lnr_option_value(int id,char *out,size_t cap) {
     case RT_ROM_SOURCE:s=settings_rom_source && otg_roms_available()?"OTG":"microSD";break;
     case RT_OTG_STATUS:s=tr(otg_roms_available()?"value.connected":"value.not_connected");break;
     case RT_TOGGLE:
-        if(id==ROW_ARCADE_PRIORITY) s=*r->val?LNR_TEXT("Alta","High"):LNR_TEXT("Normal","Normal");
-        else if(id==ROW_STOCKBAT) s=*r->val?LNR_TEXT("Original","Stock"):"LNR";
+        if(id==ROW_STOCKBAT) s=*r->val?LNR_TEXT("Original","Stock"):"LNR";
         else if(id==ROW_BATCOLOR && settings_stock_battery) s="-";
         else s=lnr_es()?(*r->val?"Sí":"No"):tr(*r->val?"value.on":"value.off");
         break;
     case RT_RANGE:
-        snprintf(out,cap,id==ROW_SIZE?"%d":id==ROW_BUMP?"%d min":"%d%%",*r->val);return;
+        if(id==ROW_BUMP) rtc_bump_label(out,cap);
+        else snprintf(out,cap,id==ROW_SIZE?"%d":"%d%%",*r->val);
+        return;
     case RT_RTC_TIME:{
         struct tm value=settings_rtc_edit_time;
         if(!settings_rtc_edit_active){time_t t=time(NULL);localtime_r(&t,&value);}
@@ -239,7 +275,7 @@ static void lnr_draw_battery(void) {
     if(pct<0)return;
     char text[8];
     snprintf(text,sizeof text,"%d%%",pct);
-    lnr_view_fit(framebuffer,text,SCREEN_WIDTH-PADDING-UI_S(29)-62,17,54,17,COLOR_TEXT,2);
+    lnr_view_fit(framebuffer,text,SCREEN_WIDTH-PADDING-UI_S(29)-62,17,54,17,frogui_battery_low(pct)?0xfa89:COLOR_TEXT,2);
     font_set_render_scale(100);
     render_battery(framebuffer,pct);
 }
@@ -354,7 +390,7 @@ static void lnr_draw_browser(void) {
         v.can_fav=use_path||viewing_search;
         v.remove=viewing_favourites || !!(v.stars&(1u<<(v.current-v.first)));
         v.split=lnr_media!=LNR_ART_OFF;
-        lnr_art_focus(path,v.current,v.count,lnr_media,0);
+        lnr_list_focus(path,v.current,v.count);
         v.image=lnr_art_get(path,v.current);
         v.missing=!v.image && lnr_art_ready();
     } else lnr_art_leave();

@@ -2,6 +2,7 @@
 #define LNR_ART_H
 
 #include <stdint.h>
+#include <stddef.h>
 #include "render.h"
 
 /* Stable values. Existing configurations default to boxes with classic fallback. */
@@ -9,7 +10,12 @@ enum {
     LNR_ART_CLASSIC = 0, LNR_ART_BOXES, LNR_ART_IMAGES, LNR_ART_WHEELS,
     LNR_ART_OFF, LNR_ART_COUNT
 };
-enum { LNR_ART_DELAY_MS = 500, LNR_ART_CACHE_BYTES = 768 * 1024 };
+enum {
+    LNR_ART_DELAY_MS = 250,
+    LNR_ART_CACHE_BYTES = 768 * 1024,
+    LNR_ART_LIST_BYTES = 2 * 1024 * 1024,
+    LNR_ART_SMALL = 160
+};
 /* Largest usable Retrowave preview at 854 x 480, inside the frame. */
 enum { LNR_PREVIEW_W = 348, LNR_PREVIEW_H = 330 };
 
@@ -22,6 +28,12 @@ int lnr_art_tick(uint64_t now_ms);
  * cells = 0 for list, -1 for Recents, columns * rows for a grid. */
 void lnr_art_focus(const char *path, int index, int count, int mode, int cells);
 int lnr_art_ready(void);
+
+/* Opt in only on the SF3500 game list. Lookup copies one path from the
+ * current listing, without I/O. Call idle only after input on a quiet frame. */
+typedef int (*LnrArtLookup)(int row, char *path, size_t capacity);
+void lnr_art_list(const char *path, int index, int count, int mode, LnrArtLookup lookup);
+int lnr_art_idle(void);
 
 /* Call for each visible game, even during the delay. Cache hits draw at once.
  * The pointer is borrowed until the next artwork call. Never free it. */

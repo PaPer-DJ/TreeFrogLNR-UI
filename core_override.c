@@ -6,6 +6,7 @@
 #include <stdlib.h>
 #include <errno.h>
 #include <string.h>
+#include <strings.h>
 #include "core_override.h"
 
 #define OVERRIDE_FILE "/mnt/sdcard/frogui/core_overrides.txt"
@@ -48,6 +49,7 @@ void core_override_load(void) {
     while (override_count < MAX_OVERRIDES && fgets(line, sizeof(line), f)) {
         char *nl = strchr(line, '\n');
         if (nl) *nl = '\0';
+        line[strcspn(line, "\r")] = 0;
         char *bar = strchr(line, '|');
         if (!bar) continue;
         *bar = '\0';
@@ -62,11 +64,22 @@ void core_override_load(void) {
     fclose(f);
 }
 
+/* A retired stock trial is treated as an absent override only on SF3500.
+ * A valid folder override can still take effect. Leave the owner's file,
+ * the core binaries and every save untouched. */
+static int retired_trial(const char *path) {
+    const char *name=strrchr(path,'/');
+    name=name ? name+1 : path;
+    return !strcasecmp(name,"libemu_fba.so") || !strcasecmp(name,"libemu_fbalpha2012.so") ||
+           !strcasecmp(name,"libemu_fbafast.so") || !strcasecmp(name,"libemu_fba3100.so") ||
+           !strcasecmp(name,"libemu_capcom.so");
+}
+
 static const char *find(const char *key) {
     if (!key) return NULL;
     for (int i = 0; i < override_count; i++)
         if (strcmp(overrides[i].key, key) == 0)
-            return overrides[i].core;
+            return d4_session() && retired_trial(overrides[i].core) ? NULL : overrides[i].core;
     return NULL;
 }
 
