@@ -7,19 +7,9 @@
 #include <errno.h>
 #include <string.h>
 
-/* Diagnostic log, mirroring FrogUI's dbg() convention: written only when
- * /mnt/sdcard/log.txt exists (opt-in), so EEPROM write failures surface
- * in the field without adding per-boot SD wear. */
-static void cube_pmem_log(const char *what, int level, int err) {
-    FILE *probe = fopen("/mnt/sdcard/log.txt", "r");
-    if (!probe) return;
-    fclose(probe);
-    FILE *f = fopen("/mnt/sdcard/frogui_crash.log", "a");
-    if (f) {
-        fprintf(f, "cube_pmem: %s level=%d errno=%d (%s)\n",
-                what, level, err, err ? strerror(err) : "ok");
-        fclose(f);
-    }
+extern int frogui_verbose(void);
+static void cube_pmem_log(const char *what,int level,int err) {
+    if (frogui_verbose()) fprintf(stderr,"cube_pmem: %s level=%d errno=%d\n",what,level,err);
 }
 
 /* cubevol's persistentmem backlight slot (reverse-engineered from cubevol's

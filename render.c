@@ -358,7 +358,7 @@ void render_header(uint16_t *framebuffer, const char *title) {
   }
 }
 
-/* TreeFrogLNR beta 3. Fixed pixel lettering: no theme files, new font sizes
+/* TreeFrogLNR beta 4. Fixed pixel lettering: no theme files, new font sizes
  * or SD reads. Shared by the tab bar and the stock Horizontal home page. */
 static void lnr_word(uint16_t *fb, int x, int y, const char *word, uint16_t ink) {
   static const uint8_t rows['T' - '0' + 1][7] = {
@@ -408,7 +408,7 @@ static void lnr_badge(uint16_t *fb, int right, int top, int height, int room) {
   if (tag) {
     render_rounded_rect(fb, right - tag, top, tag, height, 6, mint);
     render_fill_rect(fb, right - tag, top, 6, height, mint);
-    lnr_word(fb, right - tag + 7, y, tag == 78 ? "BETA 3" : "B3", navy);
+    lnr_word(fb, right - tag + 7, y, tag == 78 ? "BETA 4" : "B4", navy);
   }
 }
 

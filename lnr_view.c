@@ -199,7 +199,20 @@ static void start(uint16_t *fb,int home,const char *heading,const char *detail) 
         rect(end+20,21,2,24,0x504576);
         fit(heading,end+40,33,W-end-304,19,ICE,0);
     }
-    label(W-26,45,detail?detail:"BETA 3",16,TEXT,2);
+    if (!detail && getenv("TF_DEVICE") && !strcmp(getenv("TF_DEVICE"), "SF3500")) {
+        const char *check = getenv("LNR7_REGISTRO");
+        const char *supervisor = getenv("LNR5_SUPERVISOR");
+        const char *launch = getenv("LNR6_LAUNCHER");
+        const char *policy=getenv("LNR7_LOG_POLICY");
+        const int quiet = policy && !strcmp(policy,"v1") && supervisor && !strcmp(supervisor, "wait-v1") &&
+                          launch && !strcmp(launch,"event-v1");
+        const int ok = quiet && check && (*check=='1' || *check=='q');
+        const char *status = ok ? "BETA 4" :
+            check && !quiet ? LOC("B4 / REVISAR ARRANQUE","B4 / CHECK STARTUP") :
+            check ? LOC("B4 / SIN REGISTRO","B4 / LOG ERROR") :
+                    LOC("B4 / REVISAR PICOARCH","B4 / CHECK PICOARCH");
+        label(W-26,45,status,16,ok ? CYA : PINK,2);
+    } else label(W-26,45,detail?detail:"BETA 4",16,TEXT,2);
     rect(0,433,W,47,0x07071f);
     rect(0,433,W,1,0x473467);
 }

@@ -1,6 +1,7 @@
 #include "favorites.h"
 #include <stdio.h>
 #include <string.h>
+#include <strings.h>
 
 #define FAVORITES_FILE "/mnt/sdcard/frogui/favorites.txt"
 
@@ -21,7 +22,7 @@ void favorites_load(void) {
     }
 
     favorite_count = 0;
-    char line[512];
+    char line[64+256+512+4];
 
     while (fgets(line, sizeof(line), fp) && favorite_count < MAX_FAVORITES) {
         // Remove newline
@@ -61,12 +62,18 @@ void favorites_save(void) {
     fclose(fp);
 }
 
+bool favorites_has_path(const char *path) {
+    if (!path || !*path) return false;
+    for (int i=0; i<favorite_count; ++i)
+        if (!strcasecmp(favorites[i].full_path,path)) return true;
+    return false;
+}
+
 bool favorites_toggle(const char *core_name, const char *game_name, const char *full_path) {
     // Check if already favorited
     int existing_index = -1;
     for (int i = 0; i < favorite_count; i++) {
-        if (strcmp(favorites[i].core_name, core_name) == 0 &&
-            strcmp(favorites[i].game_name, game_name) == 0) {
+        if (!strcasecmp(favorites[i].full_path,full_path)) {
             existing_index = i;
             break;
         }

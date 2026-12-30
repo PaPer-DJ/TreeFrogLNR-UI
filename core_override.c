@@ -3,10 +3,19 @@
  * See core_override.h.
  */
 #include <stdio.h>
+#include <stdlib.h>
+#include <errno.h>
 #include <string.h>
 #include "core_override.h"
 
 #define OVERRIDE_FILE "/mnt/sdcard/frogui/core_overrides.txt"
+/* The SF3500 trial starts from the owner's overrides. Only an in-RAM
+ * copy of that list is edited for the rest of the boot. */
+#define D4_SESSION "/tmp/lnr7_core_overrides.txt"
+static int d4_session(void) {
+    const char *s = getenv("TF_DEVICE");
+    return s && !strcmp(s, "SF3500");
+}
 #define MAX_OVERRIDES 512
 #define KEY_LEN       512
 #define CORE_LEN      256
@@ -20,16 +29,20 @@ static Override overrides[MAX_OVERRIDES];
 static int override_count = 0;
 
 static void save_file(void) {
-    FILE *f = fopen(OVERRIDE_FILE, "w");
+    FILE *f = fopen(d4_session() ? D4_SESSION ".tmp" : OVERRIDE_FILE, "w");
     if (!f) return;
     for (int i = 0; i < override_count; i++)
         fprintf(f, "%s|%s\n", overrides[i].key, overrides[i].core);
-    fclose(f);
+    int ok = !ferror(f);
+    if (fclose(f)) ok = 0;
+    if (d4_session() && (!ok || rename(D4_SESSION ".tmp", D4_SESSION)))
+        remove(D4_SESSION ".tmp");
 }
 
 void core_override_load(void) {
     override_count = 0;
-    FILE *f = fopen(OVERRIDE_FILE, "r");
+    FILE *f = d4_session() ? fopen(D4_SESSION, "r") : NULL;
+    if (!f) f = fopen(OVERRIDE_FILE, "r");
     if (!f) return;
     char line[KEY_LEN + CORE_LEN + 2];
     while (override_count < MAX_OVERRIDES && fgets(line, sizeof(line), f)) {
