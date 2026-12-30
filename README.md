@@ -1,13 +1,31 @@
-# TreeFrogLNR-UI
+# TreeFrogLNR-UI · Interfaz de la SF3500
 
-**v0.1.0-beta.5 · Beta pública para SF3500** · [Descarga e instalación](https://github.com/PaPer-DJ/TreeFrogLNR/releases/tag/lnr-v0.1.0-beta.5) · [Guía visual de LaNaveRETRO](https://github.com/PaPer-DJ/TreeFrogLNR#readme)
+**1.0 RC1** · Versión candidata en pruebas · LaNaveRETRO
 
-Este es el menú de [TreeFrogLNR](https://github.com/PaPer-DJ/TreeFrogLNR) de LaNaveRETRO. La rama `lnr` parte de [FrogUI](https://github.com/tzubertowski/FrogUI/tree/77ebbd5da4214b557534388922a4dd416171229f), la revisión usada por TreeFrogUI v2.0.0_g. Para instalar la beta utiliza el paquete del proyecto principal. El menú necesita el lanzador, PicoArch y los recursos de la misma versión.
+> [!IMPORTANT]
+> **[Descargar o actualizar TreeFrogLNR →](https://github.com/PaPer-DJ/TreeFrogLNR#descargas)**
+> Si vas a usar la consola, entra en el proyecto principal. Allí puedes preparar una tarjeta nueva o actualizar la que ya tienes.
+
+[Identificar mi microSD](https://paper-dj.github.io/TreeFrogLNR/) · [Comprobar mis BIOS](https://paper-dj.github.io/TreeFrogLNR/bios/) · [Guía visual](https://github.com/PaPer-DJ/TreeFrogLNR#un-paseo-por-la-consola)
+
+| Selección de juegos | Ajustes del mando |
+|:---:|:---:|
+| ![Galería con cajas a la derecha](https://raw.githubusercontent.com/PaPer-DJ/TreeFrogLNR/lnr/docs/lnr/img/cajas.png) | ![Intervalo de sondeo rápido](https://raw.githubusercontent.com/PaPer-DJ/TreeFrogLNR/lnr/docs/lnr/img/sondeo.png) |
+
+Estas capturas corresponden a la serie beta. La portada de esta candidata indica **1.0 RC1**.
+
+## Dónde se desarrolla cada parte
+
+Este repositorio contiene el código del menú, la navegación, las carátulas, la caché, la presentación de los ajustes y sus traducciones. La rama `lnr` parte de [FrogUI](https://github.com/tzubertowski/FrogUI/tree/77ebbd5da4214b557534388922a4dd416171229f), la revisión usada por TreeFrogUI v2.0.0_g.
+
+[TreeFrogLNR](https://github.com/PaPer-DJ/TreeFrogLNR) fija la revisión de este menú en el submódulo `frogui` y la combina con el lanzador, PicoArch, las fuentes y el tema. Por ejemplo, aquí se elige la velocidad de sondeo y en PicoArch se leen los botones. Para instalar una versión coherente, utiliza el ZIP del proyecto principal. Copiar solo `frogui_libretro.so` podría dejar opciones sin efecto.
+
+La versión técnica es `v1.0.0-rc.1`. Se mantiene el comportamiento de juego de la beta.5 y se actualizan la identificación de versión y los indicadores de arranque. La publicación y las descargas se concentran en [las versiones de TreeFrogLNR](https://github.com/PaPer-DJ/TreeFrogLNR/releases).
 
 ## Qué cambia en la SF3500
 
 - **START → Partidas → Velocidad Sondeo**. Rápida (LNR) consulta los botones de juego y la cruceta cada 4 ms y conserva pulsaciones breves hasta la lectura del núcleo. Clásica (Stock) recupera los 8 ms de TreeFrogUI. Es el intervalo de sondeo de PicoArch. El ritmo del juego y del hardware puede variar.
-- **Turbo LNR** está activado de inicio en juegos compatibles de PicoArch. Ajusta la sincronización de audio y las esperas. Es independiente del sondeo. **Núcleo** respeta el formato que comunica el juego. Al elegir 4:3 o 16:9, el lanzador y PicoArch de la beta.5 mantienen tu elección al cargar configuraciones antiguas.
+- **Turbo LNR** está activado de inicio en juegos compatibles de PicoArch. Ajusta la sincronización de audio y las esperas. Es independiente del sondeo. **Núcleo** respeta el formato que comunica el juego. Al elegir 4:3 o 16:9, el lanzador y PicoArch de la misma versión mantienen tu elección al cargar configuraciones antiguas.
 - **START → Biblioteca → Ordenar sistemas**. Usa (A) para coger y soltar, la cruceta para mover, START para guardar, (B) para cancelar o (X) para recuperar el orden por familias. **SELECT** en un juego muestra las alternativas del sistema antes de la lista general. Para PlayStation, PCSX4ALL sigue como predeterminado y PCSX ReARMed es la primera alternativa instalada.
 - **Avance al reiniciar** empieza en 5 s. Cambia en pasos de 5 s, mantén (X) para minutos o (Y) para horas. Un valor de 0 s desactiva la compensación. Las preferencias anteriores en minutos mayores que cero se conservan.
 - **Volver a la lista** recupera tu juego al salir. **Favoritos primero** es opcional. **Sistema → Registros** arranca en Apagados. Si ves **REVISAR ARRANQUE** o **REVISAR PICOARCH**, copia el paquete completo y reinicia.
@@ -17,7 +35,7 @@ Este es el menú de [TreeFrogLNR](https://github.com/PaPer-DJ/TreeFrogLNR) de La
 - En **Juegos → Sistemas**, pulsa **Y** o **L2** para alternar entre la lista con vista previa y la rejilla de iconos. Ambos modos de Retrowave conservan el sistema seleccionado. También puedes elegir la vista y el paquete de iconos en **Ajustes → Biblioteca**. Dentro de un sistema, **Y** sigue gestionando los favoritos.
 - Las carátulas aprovechan hasta **348 × 330 píxeles** en la SF3500 y **276 × 330** en las pantallas de 640 × 480. Se conserva la proporción. El contador pasa a la cabecera y el título se muestra una sola vez. Los iconos de sistemas en lista esperan 120 ms y comparten la caché con la rejilla.
 - **Ajustes → Pantalla y sonido → Indicador de batería** permite elegir entre el icono original de la consola y el indicador LNR. En la SF3500, el modo LNR actualiza la estimación como máximo una vez por minuto. Si el sensor no responde, se conserva el indicador original. **Color por nivel** en la SF3500 usa rojo hasta el 38 % incluido, azul del 39 al 69 % y verde a partir del 70 % o durante la carga. El icono original lo actualiza la consola cuando cambia la carga.
-- **Ajustes → Partidas** incluye **Audio del juego** (Estéreo o Mono) y **Formato de pantalla** (Núcleo, 4:3 o 16:9). Con el PicoArch de esta beta, Mono mezcla ambos canales para el altavoz. En GB350, el formato se configura al pausar. La reanudación rápida y el autoguardado con carga automática empiezan desactivados y respetan las preferencias guardadas.
+- **Ajustes → Partidas** incluye **Audio del juego** (Estéreo o Mono) y **Formato de pantalla** (Núcleo, 4:3 o 16:9). Con el PicoArch de esta versión, Mono mezcla ambos canales para el altavoz. En GB350, el formato se configura al pausar. La reanudación rápida y el autoguardado con carga automática empiezan desactivados y respetan las preferencias guardadas.
 - En la lista de juegos, pulsa **SELECT** sobre una ROM para consultar su manual si lo tienes. Por ejemplo, guarda `BC Racers (USA).pdf` en `roms/32x/media/manuals/` junto a la colección. El menú busca el PDF al abrir las opciones.
 
 ## Diseño y carátulas
@@ -42,13 +60,13 @@ export SOURCE_DATE_EPOCH=1798588800
 sha256sum "$OUTDIR/frogui_libretro.so"
 ```
 
-El resultado de la compilación es **`out/frogui_libretro.so`**. El binario que figura en la raíz pertenece al proyecto original. No lo instales como beta de TreeFrogLNR.
+El resultado de la compilación es **`out/frogui_libretro.so`**. El binario que figura en la raíz pertenece al proyecto original. No lo instales como parte de TreeFrogLNR.
 
-El compilador incluye la fecha en la pantalla de información. Con el SDK indicado, `SOURCE_DATE_EPOCH=1798588800` fija el 30 de diciembre de 2026 para esta beta.
+El compilador incluye la fecha en la pantalla de información. Con el SDK indicado, `SOURCE_DATE_EPOCH=1798588800` fija el 30 de diciembre de 2026 para esta versión.
 
 ## Pruebas de desarrollo
 
-Ejecuta `sh tests/lnr_d10.sh` para comprobar los ajustes de beta.5, el orden, la batería y la selección de núcleos. Usa `sh tests/lnr_art.sh` con un compilador C nativo para comprobar los límites de 249 y 250 ms, cancelación, rutas, transparencia, errores y expulsión de imágenes de la caché. `python3 tests/test_translations.py` comprueba las claves de reasignación. Ejecuta `sh tests/lnr_manual.sh` para comprobar los PDF por juego y las colecciones anidadas. La prueba `tests/test_render_theme.c` se ejecuta desde `sdcard/frogui` del repositorio principal, donde están los esquemas originales.
+Ejecuta `sh tests/lnr_d10.sh` para comprobar los ajustes de 1.0 RC1, el orden, la batería y la selección de núcleos. Usa `sh tests/lnr_art.sh` con un compilador C nativo para comprobar los límites de 249 y 250 ms, cancelación, rutas, transparencia, errores y expulsión de imágenes de la caché. `python3 tests/test_translations.py` comprueba las claves de reasignación. Ejecuta `sh tests/lnr_manual.sh` para comprobar los PDF por juego y las colecciones anidadas. La prueba `tests/test_render_theme.c` se ejecuta desde `sdcard/frogui` del repositorio principal, donde están los esquemas originales.
 
 FrogUI es obra de Tomasz Zubertowski, Desoxyn, Q_ta y demás colaboradores. Esta adaptación mantiene la [licencia de la interfaz](LICENSE) [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/deed.es). Cada dependencia conserva su licencia.
 

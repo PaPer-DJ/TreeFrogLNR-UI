@@ -207,12 +207,12 @@ static void start(uint16_t *fb,int home,const char *heading,const char *detail) 
         const int quiet = policy && !strcmp(policy,"v1") && supervisor && !strcmp(supervisor, "wait-v1") &&
                           launch && !strcmp(launch,"event-v1");
         const int ok = quiet && check && (*check=='1' || *check=='q');
-        const char *status = ok ? "BETA 5" :
-            check && !quiet ? LOC("BETA 5 / REVISAR ARRANQUE","BETA 5 / CHECK STARTUP") :
-            check ? LOC("BETA 5 / SIN REGISTRO","BETA 5 / LOG ERROR") :
-                    LOC("BETA 5 / REVISAR PICOARCH","BETA 5 / CHECK PICOARCH");
+        const char *status = ok ? "1.0 RC1" :
+            check && !quiet ? LOC("1.0 RC1 / REVISAR ARRANQUE","1.0 RC1 / CHECK STARTUP") :
+            check ? LOC("1.0 RC1 / SIN REGISTRO","1.0 RC1 / LOG ERROR") :
+                    LOC("1.0 RC1 / REVISAR PICOARCH","1.0 RC1 / CHECK PICOARCH");
         label(W-26,45,status,16,ok ? CYA : PINK,2);
-    } else label(W-26,45,detail?detail:"BETA 5",16,TEXT,2);
+    } else label(W-26,45,detail?detail:"1.0 RC1",16,TEXT,2);
     rect(0,433,W,47,0x07071f);
     rect(0,433,W,1,0x473467);
 }
