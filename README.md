@@ -1,13 +1,13 @@
 # TreeFrogLNR-UI · Interfaz de la SF3500
 
-**1.0 RC2** · Versión candidata en pruebas · LaNaveRETRO
+**1.0 RC3** · Versión candidata en pruebas · LaNaveRETRO
 
 > [!IMPORTANT]
 > **[Descargar o actualizar TreeFrogLNR →](https://github.com/PaPer-DJ/TreeFrogLNR#descargas)**
 >
 > Si empiezas con una tarjeta nueva, identifica tu revisión y descarga **una sola CLEAN-Base en formato 7z**. Extrae el archivo en el PC con [7-Zip](https://www.7-zip.org/), copia el contenido de `01_MICROSD` a la raíz y comprueba la tarjeta con `_02_VERIFICAR.html` antes de encender la consola.
 >
-> Si ya te arranca TreeFrogLNR o TreeFrogUI v2.0.0_g con el perfil SF3500, usa el [ZIP de Update](https://github.com/PaPer-DJ/TreeFrogLNR/releases/download/lnr-v1.0.0-rc.2/TreeFrogLNR-Update-SF3500-v1.0.0-rc.2.zip) sobre un duplicado de tu instalación. [Cómo actualizar sin formatear](https://github.com/PaPer-DJ/TreeFrogLNR/blob/lnr-v1.0.0-rc.2/docs/lnr/INSTALACION.md#actualizar-sin-empezar-de-cero)
+> Si ya te arranca TreeFrogLNR o TreeFrogUI v2.0.0_g con el perfil SF3500, usa el [ZIP de Update](https://github.com/PaPer-DJ/TreeFrogLNR/releases/download/lnr-v1.0.0-rc.3/TreeFrogLNR-Update-SF3500-v1.0.0-rc.3.zip) sobre un duplicado de tu instalación. [Cómo actualizar sin formatear](https://github.com/PaPer-DJ/TreeFrogLNR/blob/lnr-v1.0.0-rc.3/docs/lnr/INSTALACION.md#actualizar-sin-empezar-de-cero)
 
 [Identificar mi microSD](https://paper-dj.github.io/TreeFrogLNR/) · [Si no puedo leer la original](https://github.com/PaPer-DJ/TreeFrogLNR/blob/lnr/docs/lnr/INSTALACION.md#si-el-pc-no-reconoce-la-tarjeta) · [Comprobar mis BIOS](https://paper-dj.github.io/TreeFrogLNR/bios/) · [Guía visual](https://github.com/PaPer-DJ/TreeFrogLNR#un-paseo-por-la-consola)
 
@@ -17,7 +17,7 @@
 |:---:|:---:|
 | ![Galería con cajas a la derecha](https://raw.githubusercontent.com/PaPer-DJ/TreeFrogLNR/lnr/docs/lnr/img/cajas.png) | ![Intervalo de sondeo rápido](https://raw.githubusercontent.com/PaPer-DJ/TreeFrogLNR/lnr/docs/lnr/img/sondeo.png) |
 
-Estas capturas corresponden a la serie beta. La portada de esta candidata indica **1.0 RC2**.
+Estas capturas corresponden a la serie beta. La portada de esta candidata indica **1.0 RC3**.
 
 ## Dónde se desarrolla cada parte
 
@@ -25,7 +25,7 @@ Este repositorio contiene el código del menú, la navegación, las carátulas, 
 
 [TreeFrogLNR](https://github.com/PaPer-DJ/TreeFrogLNR) fija la revisión de este menú en el submódulo `frogui` y la combina con el lanzador, PicoArch, las fuentes y el tema. Por ejemplo, aquí se elige la velocidad de sondeo y en PicoArch se leen los botones. Para que el menú, el lanzador y PicoArch funcionen juntos, utiliza el paquete del proyecto principal. Copiar solo `frogui_libretro.so` podría dejar opciones sin efecto.
 
-La versión técnica es `v1.0.0-rc.2`. La RC2 reorganiza las descargas, revisa las guías y actualiza la versión que se ve en el menú. Si ya juegas con la RC1, puedes seguir con ella. El comportamiento de los juegos se mantiene. [Descargas de la RC2](https://github.com/PaPer-DJ/TreeFrogLNR/releases/tag/lnr-v1.0.0-rc.2)
+La versión técnica es `v1.0.0-rc.3`. En [la RC3](https://github.com/PaPer-DJ/TreeFrogLNR/releases/tag/lnr-v1.0.0-rc.3) hemos actualizado la identificación del menú, el detector y las tres CLEAN-Base. Se conservan las funciones de juego. En una instalación nueva el banco MIDI para Java ME es opcional. Si actualizas una tarjeta, se mantiene el banco que ya tenías.
 
 ## Qué cambia en la SF3500
 
@@ -33,7 +33,7 @@ La versión técnica es `v1.0.0-rc.2`. La RC2 reorganiza las descargas, revisa l
 - **Turbo LNR** está activado de inicio en juegos compatibles de PicoArch. Ajusta la sincronización de audio y las esperas. Es independiente del sondeo. **Núcleo** respeta el formato que comunica el juego. Al elegir 4:3 o 16:9, el lanzador y PicoArch de la misma versión mantienen tu elección al cargar configuraciones antiguas.
 - **START → Biblioteca → Ordenar sistemas**. Usa (A) para coger y soltar, la cruceta para mover, START para guardar, (B) para cancelar o (X) para recuperar el orden por familias. **SELECT** en un juego muestra las alternativas del sistema antes de la lista general. Para PlayStation, PCSX4ALL sigue como predeterminado y PCSX ReARMed es la primera alternativa instalada.
 - **Avance al reiniciar** empieza en 5 s. Cambia en pasos de 5 s, mantén (X) para minutos o (Y) para horas. Un valor de 0 s desactiva la compensación. Las preferencias anteriores en minutos mayores que cero se conservan.
-- **Volver a la lista** recupera tu juego al salir. **Favoritos primero** es opcional. **Sistema → Registros** arranca en Apagados. Si ves **REVISAR ARRANQUE** o **REVISAR PICOARCH**, [revisa los archivos de Update](https://github.com/PaPer-DJ/TreeFrogLNR/blob/lnr-v1.0.0-rc.2/docs/lnr/LEEME.txt) y reinicia.
+- **Volver a la lista** recupera tu juego al salir. **Favoritos primero** es opcional. **Sistema → Registros** arranca en Apagados. Si ves **REVISAR ARRANQUE** o **REVISAR PICOARCH**, [revisa los archivos de Update](https://github.com/PaPer-DJ/TreeFrogLNR/blob/lnr-v1.0.0-rc.3/docs/lnr/LEEME.txt) y reinicia.
 
 ## Pantalla, manuales y partidas
 
@@ -71,7 +71,7 @@ El compilador incluye la fecha en la pantalla de información. Con el SDK indica
 
 ## Pruebas de desarrollo
 
-Ejecuta `sh tests/lnr_d10.sh` para comprobar los ajustes de 1.0 RC2, el orden, la batería y la selección de núcleos. Usa `sh tests/lnr_art.sh` con un compilador C nativo para comprobar los límites de 249 y 250 ms, cancelación, rutas, transparencia, errores y expulsión de imágenes de la caché. `python3 tests/test_translations.py` comprueba las claves de reasignación. Ejecuta `sh tests/lnr_manual.sh` para comprobar los PDF por juego y las colecciones anidadas. La prueba `tests/test_render_theme.c` se ejecuta desde `sdcard/frogui` del repositorio principal, donde están los esquemas originales.
+Ejecuta `sh tests/lnr_d10.sh` para comprobar los ajustes de 1.0 RC3, el orden, la batería y la selección de núcleos. Usa `sh tests/lnr_art.sh` con un compilador C nativo para comprobar los límites de 249 y 250 ms, cancelación, rutas, transparencia, errores y expulsión de imágenes de la caché. `python3 tests/test_translations.py` comprueba las claves de reasignación. Ejecuta `sh tests/lnr_manual.sh` para comprobar los PDF por juego y las colecciones anidadas. La prueba `tests/test_render_theme.c` se ejecuta desde `sdcard/frogui` del repositorio principal, donde están los esquemas originales.
 
 FrogUI es obra de Tomasz Zubertowski, Desoxyn, Q_ta y demás colaboradores. Esta adaptación mantiene la [licencia de la interfaz](LICENSE) [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/deed.es). Cada dependencia conserva su licencia.
 
