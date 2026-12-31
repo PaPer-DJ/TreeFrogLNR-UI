@@ -332,7 +332,7 @@ static void check_beta5(void) {
         {"rtc_bump_seconds=7\rjunk\nrtc_bump_minutes=2\n",120},
         {"rtc_bump_seconds=0003668\n",3665}
     };
-    assert(!strcmp(LNR_RELEASE,"v1.0.0-rc.1"));
+    assert(!strcmp(LNR_RELEASE,"v1.0.0-rc.2"));
     settings_load_file();
     assert(settings_rtc_bump_seconds==5 && !lnr_input_classic && !lnr_aspect);
     expect_saved_rtc(5,1);
@@ -398,7 +398,7 @@ static void check_beta5(void) {
     settings_load_file();
     assert(!settings_rtc_bump_seconds);
     expect_saved_rtc(0,0);
-    puts("1.0 RC1 settings: RTC migration, bounds, round trips, labels, polling, aspect, legacy device OK");
+    puts("1.0 RC2 settings: RTC migration, bounds, round trips, labels, polling, aspect, legacy device OK");
 }
 
 int main(void) {

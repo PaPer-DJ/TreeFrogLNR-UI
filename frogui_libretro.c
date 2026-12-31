@@ -56,7 +56,7 @@
  * are both derived from this - see ui_menu_tick). */
 #define SAMPLE_RATE  44100
 /* Presentation only. Keep the system's version.txt and libretro identity. */
-#define LNR_RELEASE "v1.0.0-rc.1"
+#define LNR_RELEASE "v1.0.0-rc.2"
 #define LNR_BUILD "TreeFrogLNR " LNR_RELEASE
 /* roms root: resolved at init. Prefer roms/, accept ROMS/ (exfat-mounted cards
  * are case-sensitive on this kernel), create roms/ if neither exists, so the
