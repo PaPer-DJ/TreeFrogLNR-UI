@@ -4,9 +4,12 @@
 
 > [!IMPORTANT]
 > **[Descargar o actualizar TreeFrogLNR →](https://github.com/PaPer-DJ/TreeFrogLNR#descargas)**
-> Si vas a usar la consola, entra en el proyecto principal. Allí puedes preparar una tarjeta nueva o actualizar la que ya tienes.
+>
+> Para una tarjeta nueva, identificad vuestra revisión y descargad **un único ZIP CLEAN-Base**. Extraedlo en el PC, copiad el contenido de `01_MICROSD` a la raíz y comprobad la tarjeta con `_02_VERIFICAR.html` antes de encender la consola. Si ya arranca TreeFrogLNR o TreeFrogUI v2.0.0_g con perfil SF3500, utilizad **Update** sobre un duplicado de vuestra instalación.
 
-[Identificar mi microSD](https://paper-dj.github.io/TreeFrogLNR/) · [Comprobar mis BIOS](https://paper-dj.github.io/TreeFrogLNR/bios/) · [Guía visual](https://github.com/PaPer-DJ/TreeFrogLNR#un-paseo-por-la-consola)
+[Identificar mi microSD](https://paper-dj.github.io/TreeFrogLNR/) · [Si no puedo leer la original](https://github.com/PaPer-DJ/TreeFrogLNR/blob/lnr/docs/lnr/INSTALACION.md#si-el-pc-no-reconoce-la-tarjeta) · [Comprobar mis BIOS](https://paper-dj.github.io/TreeFrogLNR/bios/) · [Guía visual](https://github.com/PaPer-DJ/TreeFrogLNR#un-paseo-por-la-consola)
+
+[Guía rápida en PDF](https://raw.githubusercontent.com/PaPer-DJ/TreeFrogLNR/lnr/docs/lnr/TreeFrogLNR-Inicio.pdf) · [Manual completo en PDF](https://raw.githubusercontent.com/PaPer-DJ/TreeFrogLNR/lnr/docs/lnr/TreeFrogLNR-Manual.pdf)
 
 | Selección de juegos | Ajustes del mando |
 |:---:|:---:|
