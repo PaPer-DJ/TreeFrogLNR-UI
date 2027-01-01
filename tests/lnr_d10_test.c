@@ -339,7 +339,7 @@ static void check_beta5(void) {
         {"rtc_bump_seconds=7\rjunk\nrtc_bump_minutes=2\n",120},
         {"rtc_bump_seconds=0003668\n",3665}
     };
-    assert(!strcmp(LNR_RELEASE,"v1.0.0-rc.4"));
+    assert(!strcmp(LNR_RELEASE,"v1.0.0"));
     settings_load_file();
     assert(settings_favorites_first && settings_rtc_bump_seconds==5 && !lnr_input_classic && !lnr_aspect);
     expect_saved_rtc(5,1);
@@ -405,7 +405,7 @@ static void check_beta5(void) {
     settings_load_file();
     assert(!settings_rtc_bump_seconds);
     expect_saved_rtc(0,0);
-    puts("1.0 RC4 settings: RTC migration, bounds, round trips, labels, polling, aspect, legacy device OK");
+    puts("1.0.0 settings: RTC migration, bounds, round trips, labels, polling, aspect, legacy device OK");
 }
 
 #define TEST_DIR ROMS_PATH_DEFAULT "/catalog"
@@ -571,7 +571,7 @@ static void check_catalog(void) {
     titles_clear();
     strcpy(current_path,ROMS_PATH);
     assert(!unlink(SETTINGS_FILE));
-    puts("RC4 catalogue, persistent index, cache invalidation, no scroll I/O, search, favourites and recents OK");
+    puts("1.0.0 catalogue, persistent index, cache invalidation, no scroll I/O, search, favourites and recents OK");
 }
 
 int main(void) {

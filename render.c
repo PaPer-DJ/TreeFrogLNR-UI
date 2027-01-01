@@ -368,10 +368,11 @@ void render_header(uint16_t *framebuffer, const char *title) {
   }
 }
 
-/* TreeFrogLNR 1.0 RC4. Fixed pixel lettering: no theme files, new font sizes
+/* TreeFrogLNR 1.0.0. Fixed pixel lettering: no theme files, new font sizes
  * or SD reads. Shared by the tab bar and the stock Horizontal home page. */
 static void lnr_word(uint16_t *fb, int x, int y, const char *word, uint16_t ink) {
   static const uint8_t rows['T' - '0' + 1][7] = {
+    ['0'-'0'] = {14,17,17,17,17,17,14},
     ['1'-'0'] = {4,12,4,4,4,4,14}, ['2'-'0'] = {14,17,1,2,4,8,31},
     ['3'-'0'] = {14,17,1,6,1,17,14}, ['4'-'0'] = {2,6,10,18,31,2,2},
     ['C'-'0'] = {14,17,16,16,16,17,14},
@@ -384,6 +385,11 @@ static void lnr_word(uint16_t *fb, int x, int y, const char *word, uint16_t ink)
   };
   for (; *word; ++word) {
     if (*word == ' ') { x += 6; continue; }
+    if (*word == '.') {
+      render_fill_rect(fb, x, y + 12, 2, 2, ink);
+      x += 4;
+      continue;
+    }
     if (*word < '0' || *word > 'T') continue;
     for (int row = 0; row < 7; ++row) {
       uint8_t bits = rows[*word - '0'][row];
@@ -414,14 +420,15 @@ static void lnr_badge(uint16_t *fb, int right, int top, int height, int room) {
   }
   int width = room >= 228 ? 228 : room >= 132 ? 132 : room >= 84 ? 84 : 44;
   int x = right - width;
-  int tag = width >= 132 ? 78 : width == 84 ? 36 : 0;
+  /* 1.0.0 uses 42 pixels, including both decimal points. */
+  int tag = width >= 132 ? 78 : width == 84 ? 46 : 0;
   render_rounded_rect(fb, x, top, width, height, 6, navy);
   if (width == 228) lnr_word(fb, x + 10, y, "TREEFROG", 0xffff);
   lnr_word(fb, x + (width - tag - 34 + (width == 228 ? 96 : 0)) / 2, y, "LNR", mint);
   if (tag) {
     render_rounded_rect(fb, right - tag, top, tag, height, 6, mint);
     render_fill_rect(fb, right - tag, top, 6, height, mint);
-    lnr_word(fb, right - tag + (tag - 34) / 2, y, "RC4", navy);
+    lnr_word(fb, right - tag + (tag - 42) / 2, y, "1.0.0", navy);
   }
 }
 

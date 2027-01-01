@@ -56,7 +56,7 @@
  * are both derived from this - see ui_menu_tick). */
 #define SAMPLE_RATE  44100
 /* Presentation only. Keep the system's version.txt and libretro identity. */
-#define LNR_RELEASE "v1.0.0-rc.4"
+#define LNR_RELEASE "v1.0.0"
 #define LNR_BUILD "TreeFrogLNR " LNR_RELEASE
 /* roms root: resolved at init. Prefer roms/, accept ROMS/ (exfat-mounted cards
  * are case-sensitive on this kernel), create roms/ if neither exists, so the
@@ -7759,7 +7759,7 @@ static void render_core_picker(int selected_pill_y) {
     int lnr = lnr_active();
     LnrPicker v = {0};
     v.title = picker_manual[0] ? LNR_TEXT("Manual y núcleos","Manual and cores") : tr("header.select_core");
-    if (d4_on_sf3500() && !picker_manual[0]) v.title = LNR_TEXT("B5  /  NÚCLEOS","B5  /  CORES");
+    if (d4_on_sf3500() && !picker_manual[0]) v.title = LNR_TEXT("NÚCLEOS","CORES");
     v.subject = core_picker_title;
     v.current = core_picker_idx;
     v.total = picker_rows_n;
