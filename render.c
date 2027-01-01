@@ -368,12 +368,12 @@ void render_header(uint16_t *framebuffer, const char *title) {
   }
 }
 
-/* TreeFrogLNR 1.0 RC3. Fixed pixel lettering: no theme files, new font sizes
+/* TreeFrogLNR 1.0 RC4. Fixed pixel lettering: no theme files, new font sizes
  * or SD reads. Shared by the tab bar and the stock Horizontal home page. */
 static void lnr_word(uint16_t *fb, int x, int y, const char *word, uint16_t ink) {
   static const uint8_t rows['T' - '0' + 1][7] = {
     ['1'-'0'] = {4,12,4,4,4,4,14}, ['2'-'0'] = {14,17,1,2,4,8,31},
-    ['3'-'0'] = {14,17,1,6,1,17,14},
+    ['3'-'0'] = {14,17,1,6,1,17,14}, ['4'-'0'] = {2,6,10,18,31,2,2},
     ['C'-'0'] = {14,17,16,16,16,17,14},
     ['A'-'0'] = {14,17,17,31,17,17,17},
     ['B'-'0'] = {30,17,17,30,17,17,30}, ['E'-'0'] = {31,16,16,30,16,16,31},
@@ -421,7 +421,7 @@ static void lnr_badge(uint16_t *fb, int right, int top, int height, int room) {
   if (tag) {
     render_rounded_rect(fb, right - tag, top, tag, height, 6, mint);
     render_fill_rect(fb, right - tag, top, 6, height, mint);
-    lnr_word(fb, right - tag + (tag - 34) / 2, y, "RC3", navy);
+    lnr_word(fb, right - tag + (tag - 34) / 2, y, "RC4", navy);
   }
 }
 

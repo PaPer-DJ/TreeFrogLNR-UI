@@ -4,6 +4,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 
 #define I18N_MAX_FILE 32768
 #define I18N_MAX_ENTRIES 320
@@ -22,8 +23,30 @@ static char i18n_language[I18N_LANGUAGE_MAX] = "en_US";
 static char i18n_languages[I18N_MAX_LANGUAGES][I18N_LANGUAGE_MAX];
 static int i18n_language_total;
 
+/* The LNR update deliberately leaves the stock translations untouched. Use
+ * the same search order for discovering and reading its Spanish translation. */
+static const char *const lnr_es_paths[] = {
+    "/mnt/sdcard/frogui/lang/lnr/es_ES.json", "frogui/lang/lnr/es_ES.json",
+    "lang/lnr/es_ES.json", NULL};
+
+static int lnr_es_present(void) {
+  for (int i = 0; lnr_es_paths[i]; ++i) {
+    FILE *f = fopen(lnr_es_paths[i], "rb");
+    if (!f) continue;
+    int data = fgetc(f);
+    fclose(f);
+    if (data != EOF) return 1;
+  }
+  return 0;
+}
+
+static int language_order(const char *code) {
+  return !strcmp(code,"en_US") ? 0 : !strcmp(code,"es_ES") ? 1 : 2;
+}
+
 static int language_compare(const void *a, const void *b) {
-  return strcmp((const char *)a, (const char *)b);
+  int rank = language_order(a) - language_order(b);
+  return rank ? rank : strcmp(a, b);
 }
 
 int i18n_scan_languages(void) {
@@ -39,17 +62,13 @@ int i18n_scan_languages(void) {
     if (dir)
       break;
   }
-  if (!dir) {
-    strcpy(i18n_languages[0], "en_US");
-    i18n_language_total = 1;
-    return 1;
-  }
-
-  while ((entry = readdir(dir)) && i18n_language_total < I18N_MAX_LANGUAGES) {
+  if (lnr_es_present())
+    strcpy(i18n_languages[i18n_language_total++], "es_ES");
+  while (dir && i18n_language_total < I18N_MAX_LANGUAGES && (entry = readdir(dir))) {
     const char *dot = strrchr(entry->d_name, '.');
     size_t length;
     int valid = 1;
-    if (!dot || strcmp(dot, ".json") != 0 || dot == entry->d_name)
+    if (!dot || strcasecmp(dot, ".json") != 0 || dot == entry->d_name)
       continue;
     length = (size_t)(dot - entry->d_name);
     if (length >= I18N_LANGUAGE_MAX)
@@ -62,12 +81,16 @@ int i18n_scan_languages(void) {
         valid = 0;
         break;
       }
+    for (int i=0; valid && i<i18n_language_total; ++i)
+      if (strlen(i18n_languages[i]) == length &&
+          !strncasecmp(i18n_languages[i], entry->d_name, length))
+        valid = 0;
     if (valid) {
       memcpy(i18n_languages[i18n_language_total], entry->d_name, length);
       i18n_languages[i18n_language_total++][length] = '\0';
     }
   }
-  closedir(dir);
+  if (dir) closedir(dir);
   if (!i18n_language_total) {
     strcpy(i18n_languages[0], "en_US");
     i18n_language_total = 1;
@@ -75,14 +98,6 @@ int i18n_scan_languages(void) {
   }
   qsort(i18n_languages, (size_t)i18n_language_total, sizeof(i18n_languages[0]),
         language_compare);
-  for (int i = 0; i < i18n_language_total; i++)
-    if (strcmp(i18n_languages[i], "en_US") == 0) {
-      char fallback[I18N_LANGUAGE_MAX];
-      strcpy(fallback, i18n_languages[0]);
-      strcpy(i18n_languages[0], i18n_languages[i]);
-      strcpy(i18n_languages[i], fallback);
-      break;
-    }
   return i18n_language_total;
 }
 
@@ -149,11 +164,13 @@ static int load_pack(const char *path) {
   if (!f)
     return 0;
   size_t n = fread(i18n_data, 1, sizeof(i18n_data) - 1, f);
+  int failed = ferror(f);
   fclose(f);
-  if (!n || n == sizeof(i18n_data) - 1)
+  if (failed || !n || n == sizeof(i18n_data) - 1)
     return 0;
   i18n_data[n] = '\0';
-  char *p = skip_ws(i18n_data);
+  /* JSON files edited on Windows may begin with a UTF-8 BOM. */
+  char *p = skip_ws(i18n_data + (n >= 3 && !memcmp(i18n_data, "\xef\xbb\xbf", 3) ? 3 : 0));
   if (*p++ != '{')
     return 0;
   i18n_entry_count = 0;
@@ -187,13 +204,18 @@ static int load_pack(const char *path) {
 
 int i18n_init(const char *language) {
   char path[160];
+  i18n_entry_count = 0;
   if (!language || !*language)
     language = "en_US";
   strncpy(i18n_language, language, sizeof(i18n_language) - 1);
   i18n_language[sizeof(i18n_language) - 1] = '\0';
   /* Keep the original card's language pack intact for rollback. */
-  if (!strcmp(i18n_language,"es_ES") &&
-      load_pack("/mnt/sdcard/frogui/lang/lnr/es_ES.json")) return 1;
+  if (!strcasecmp(i18n_language,"es_ES")) {
+    strcpy(i18n_language, "es_ES");
+    for (int i = 0; lnr_es_paths[i]; ++i)
+      if (load_pack(lnr_es_paths[i])) return 1;
+  } else if (!strcasecmp(i18n_language,"en_US"))
+    strcpy(i18n_language, "en_US");
   snprintf(path, sizeof(path), "/mnt/sdcard/frogui/lang/builtin/%s.json",
            i18n_language);
   if (load_pack(path))
@@ -202,21 +224,28 @@ int i18n_init(const char *language) {
   if (load_pack(path))
     return 1;
   snprintf(path, sizeof(path), "lang/builtin/%s.json", i18n_language);
-  return load_pack(path);
+  if (load_pack(path)) return 1;
+  i18n_entry_count = 0; /* Never expose a partial parse to a menu. */
+  return 0;
 }
 
 int i18n_init_from_settings(void) {
-  char line[64], language[16] = "en_US";
+  char line[256], language[I18N_LANGUAGE_MAX] = "";
   FILE *f = fopen("/mnt/sdcard/frogui/settings.txt", "r");
-  while (f && fgets(line, sizeof(line), f))
-    if (strncmp(line, "language=", 9) == 0) {
-      sscanf(line + 9, "%15[A-Za-z_]", language);
-      break;
-    }
+  /* Like FrogUI, keep the last explicit setting on cards migrated by hand. */
+  while (f && fgets(line, sizeof(line), f)) {
+    char *p = !strncmp(line, "\xef\xbb\xbf", 3) ? line+3 : line;
+    if (!strncmp(p, "language=", 9))
+      sscanf(p + 9, "%15[A-Za-z0-9_]", language);
+  }
   if (f)
     fclose(f);
-  if (i18n_init(language))
-    return 1;
+  const char *device = getenv("TF_DEVICE");
+  if (*language && i18n_init(language)) return 1;
+  /* Match the SF3500 launcher before the first save, or when a requested
+   * language is no longer installed (e.g. a partial card copy). */
+  if (device && !strcmp(device, "SF3500") && strcasecmp(language,"es_ES") &&
+      lnr_es_present() && i18n_init("es_ES")) return 1;
   return strcmp(language, "en_US") && i18n_init("en_US");
 }
 

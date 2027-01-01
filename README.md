@@ -1,13 +1,13 @@
 # TreeFrogLNR-UI · Interfaz de la SF3500
 
-**1.0 RC3** · Versión candidata en pruebas · LaNaveRETRO
+**1.0 RC4** · Versión candidata en pruebas · LaNaveRETRO
 
 > [!IMPORTANT]
 > **[Descargar o actualizar TreeFrogLNR →](https://github.com/PaPer-DJ/TreeFrogLNR#descargas)**
 >
 > Si empiezas con una tarjeta nueva, identifica tu revisión y descarga **una sola CLEAN-Base en formato 7z**. Extrae el archivo en el PC con [7-Zip](https://www.7-zip.org/), copia el contenido de `01_MICROSD` a la raíz y comprueba la tarjeta con `_02_VERIFICAR.html` antes de encender la consola.
 >
-> Si ya te arranca TreeFrogLNR o TreeFrogUI v2.0.0_g con el perfil SF3500, usa el [ZIP de Update](https://github.com/PaPer-DJ/TreeFrogLNR/releases/download/lnr-v1.0.0-rc.3/TreeFrogLNR-Update-SF3500-v1.0.0-rc.3.zip) sobre un duplicado de tu instalación. [Cómo actualizar sin formatear](https://github.com/PaPer-DJ/TreeFrogLNR/blob/lnr-v1.0.0-rc.3/docs/lnr/INSTALACION.md#actualizar-sin-empezar-de-cero)
+> Si ya te arranca TreeFrogLNR o TreeFrogUI v2.0.0_g con el perfil SF3500, haz una copia de seguridad de `frogui/settings.txt` y usa el [ZIP de Update](https://github.com/PaPer-DJ/TreeFrogLNR/releases/download/lnr-v1.0.0-rc.4/TreeFrogLNR-Update-SF3500-v1.0.0-rc.4.zip) sobre un duplicado de tu instalación. La RC4 incluye un perfil nuevo de ajustes. [Cómo actualizar sin formatear](https://github.com/PaPer-DJ/TreeFrogLNR/blob/lnr-v1.0.0-rc.4/docs/lnr/INSTALACION.md#actualizar-sin-empezar-de-cero)
 
 [Identificar mi microSD](https://paper-dj.github.io/TreeFrogLNR/) · [Si no puedo leer la original](https://github.com/PaPer-DJ/TreeFrogLNR/blob/lnr/docs/lnr/INSTALACION.md#si-el-pc-no-reconoce-la-tarjeta) · [Comprobar mis BIOS](https://paper-dj.github.io/TreeFrogLNR/bios/) · [Guía visual](https://github.com/PaPer-DJ/TreeFrogLNR#un-paseo-por-la-consola)
 
@@ -17,7 +17,7 @@
 |:---:|:---:|
 | ![Galería con cajas a la derecha](https://raw.githubusercontent.com/PaPer-DJ/TreeFrogLNR/lnr/docs/lnr/img/cajas.png) | ![Intervalo de sondeo rápido](https://raw.githubusercontent.com/PaPer-DJ/TreeFrogLNR/lnr/docs/lnr/img/sondeo.png) |
 
-Estas capturas corresponden a la serie beta. La portada de esta candidata indica **1.0 RC3**.
+Estas capturas corresponden a la serie beta. La portada de esta candidata indica **1.0 RC4**.
 
 ## Dónde se desarrolla cada parte
 
@@ -25,7 +25,26 @@ Este repositorio contiene el código del menú, la navegación, las carátulas, 
 
 [TreeFrogLNR](https://github.com/PaPer-DJ/TreeFrogLNR) fija la revisión de este menú en el submódulo `frogui` y la combina con el lanzador, PicoArch, las fuentes y el tema. Por ejemplo, aquí se elige la velocidad de sondeo y en PicoArch se leen los botones. Para que el menú, el lanzador y PicoArch funcionen juntos, utiliza el paquete del proyecto principal. Copiar solo `frogui_libretro.so` podría dejar opciones sin efecto.
 
-La versión técnica es `v1.0.0-rc.3`. En [la RC3](https://github.com/PaPer-DJ/TreeFrogLNR/releases/tag/lnr-v1.0.0-rc.3) hemos actualizado la identificación del menú, el detector y las tres CLEAN-Base. Se conservan las funciones de juego. En una instalación nueva el banco MIDI para Java ME es opcional. Si actualizas una tarjeta, se mantiene el banco que ya tenías.
+La [versión 1.0 RC4](https://github.com/PaPer-DJ/TreeFrogLNR/releases/tag/lnr-v1.0.0-rc.4) se identifica como `v1.0.0-rc.4` en **START → Sistema → Versión del menú**. El perfil de la SF3500 arranca en español y utiliza los iconos **Default (Cosy)**. En **Apps** se mantiene el reproductor de música y MP3. Actualizar el menú deja intactos los archivos de aplicaciones anteriores.
+
+## Favoritos y nombres de los juegos
+
+Con **START → Biblioteca → Favoritos primero** activado, verás tus favoritos al principio de cada lista. Es la opción inicial. Cuando pulses **Y** para marcar un juego, el cursor pasará al siguiente de la lista que estabas recorriendo. Así puedes marcar varios seguidos aunque suban al principio. Si marcas el último, el cursor se queda en el último juego sin marcar. Cuando ya están todos marcados, se queda sobre el que acabas de añadir.
+
+Si tu colección ya tiene un `gamelist.xml`, el menú aprovecha sus títulos automáticamente. Por ejemplo, esta entrada de `roms/32x/gamelist.xml` corresponde a un juego de 32X.
+
+```xml
+<gameList>
+  <game>
+    <path>./BC Racers (USA).zip</path>
+    <name>BC Racers</name>
+  </game>
+</gameList>
+```
+
+En la lista verás **BC Racers**. Puedes buscar por ese título o por el nombre del archivo. Se mantienen el orden de los archivos, las rutas de lanzamiento, las partidas, los manuales y las carátulas. Si falta un título válido, verás el nombre habitual. En las subcarpetas tiene prioridad su propio catálogo. Si no existe, el menú busca la ruta relativa completa en el catálogo del sistema.
+
+La primera vez que entres en la carpeta, el menú lee el XML local por bloques. Con **START → Biblioteca → Avanzado → Caché de archivos** activada, guarda un índice en `frogui/.cache/`. Al volver comprueba la fecha, el tamaño y pequeñas muestras del XML. Durante el desplazamiento los títulos se consultan en memoria. Si sustituyes un catálogo y se siguen viendo los títulos anteriores, usa **Reconstruir caché** en ese mismo menú y vuelve a entrar en el sistema.
 
 ## Qué cambia en la SF3500
 
@@ -33,7 +52,7 @@ La versión técnica es `v1.0.0-rc.3`. En [la RC3](https://github.com/PaPer-DJ/T
 - **Turbo LNR** está activado de inicio en juegos compatibles de PicoArch. Ajusta la sincronización de audio y las esperas. Es independiente del sondeo. **Núcleo** respeta el formato que comunica el juego. Al elegir 4:3 o 16:9, el lanzador y PicoArch de la misma versión mantienen tu elección al cargar configuraciones antiguas.
 - **START → Biblioteca → Ordenar sistemas**. Usa (A) para coger y soltar, la cruceta para mover, START para guardar, (B) para cancelar o (X) para recuperar el orden por familias. **SELECT** en un juego muestra las alternativas del sistema antes de la lista general. Para PlayStation, PCSX4ALL sigue como predeterminado y PCSX ReARMed es la primera alternativa instalada.
 - **Avance al reiniciar** empieza en 5 s. Cambia en pasos de 5 s, mantén (X) para minutos o (Y) para horas. Un valor de 0 s desactiva la compensación. Las preferencias anteriores en minutos mayores que cero se conservan.
-- **Volver a la lista** recupera tu juego al salir. **Favoritos primero** es opcional. **Sistema → Registros** arranca en Apagados. Si ves **REVISAR ARRANQUE** o **REVISAR PICOARCH**, [revisa los archivos de Update](https://github.com/PaPer-DJ/TreeFrogLNR/blob/lnr-v1.0.0-rc.3/docs/lnr/LEEME.txt) y reinicia.
+- **Volver a la lista** recupera tu juego al salir. **Sistema → Registros** arranca en Apagados. Si ves **REVISAR ARRANQUE** o **REVISAR PICOARCH**, [revisa los archivos de Update](https://github.com/PaPer-DJ/TreeFrogLNR/blob/lnr-v1.0.0-rc.4/docs/lnr/LEEME.txt) y reinicia.
 
 ## Pantalla, manuales y partidas
 
@@ -65,13 +84,17 @@ export SOURCE_DATE_EPOCH=1798588800
 sha256sum "$OUTDIR/frogui_libretro.so"
 ```
 
-El resultado de la compilación es **`out/frogui_libretro.so`**. El binario que figura en la raíz pertenece al proyecto original. No lo instales como parte de TreeFrogLNR.
+La compilación requiere Python 3 para validar los textos del menú y entrega **`out/frogui_libretro.so`** junto con **`out/frogui/lang/lnr/es_ES.json`**. Incluye los dos en cada versión, tanto en las instalaciones nuevas como en las actualizaciones. El español de LNR tiene su propia ruta para que puedas recuperar el menú anterior sin perder sus traducciones. El binario que figura en la raíz pertenece al proyecto original.
+
+Para comprobar los idiomas, ejecuta `sh tests/lnr_language.sh`. La prueba simula una tarjeta recién preparada, una actualización que conserva los ajustes y una copia incompleta. En la SF3500, entra en **START → Sistema → Idioma** y pulsa **(A)** para alternar entre español e inglés. La cruceta recorre todos los idiomas. El cambio entre español e inglés se aplica al momento. Otros idiomas pueden reiniciarlo para cargar sus fuentes. PicoArch y el menú usan tablas de traducción independientes.
 
 El compilador incluye la fecha en la pantalla de información. Con el SDK indicado, `SOURCE_DATE_EPOCH=1798588800` fija el 30 de diciembre de 2026 para esta versión.
 
 ## Pruebas de desarrollo
 
-Ejecuta `sh tests/lnr_d10.sh` para comprobar los ajustes de 1.0 RC3, el orden, la batería y la selección de núcleos. Usa `sh tests/lnr_art.sh` con un compilador C nativo para comprobar los límites de 249 y 250 ms, cancelación, rutas, transparencia, errores y expulsión de imágenes de la caché. `python3 tests/test_translations.py` comprueba las claves de reasignación. Ejecuta `sh tests/lnr_manual.sh` para comprobar los PDF por juego y las colecciones anidadas. La prueba `tests/test_render_theme.c` se ejecuta desde `sdcard/frogui` del repositorio principal, donde están los esquemas originales.
+El lector de títulos acepta XML local en UTF-8 con rutas relativas. El límite es de 32 MiB de XML, 32.768 registros y 2 MiB para las cadenas de rutas y títulos por catálogo. Si se supera alguno de estos límites o el archivo está dañado, se mantienen los nombres de archivo. El lector descarta las rutas absolutas y las que intentan salir de la carpeta. Nunca abre los archivos mencionados por el XML.
+
+Ejecuta `sh tests/lnr_d10.sh` para comprobar los ajustes de 1.0 RC4, el orden, la batería, la selección de núcleos, los favoritos y los títulos de `gamelist.xml`. La prueba simula una tarjeta con carpetas anidadas, títulos en UTF-8, cachés dañadas y un catálogo de 10.000 juegos. Comprueba también que mostrar los nombres al recorrer la lista no implica nuevas lecturas de la tarjeta. Usa `sh tests/lnr_art.sh` con un compilador C nativo para comprobar los límites de 249 y 250 ms, cancelación, rutas, transparencia, errores y expulsión de imágenes de la caché. `python3 tests/test_translations.py` comprueba las claves y los marcadores del español frente al inglés. Ejecuta `sh tests/lnr_manual.sh` para comprobar los PDF por juego y las colecciones anidadas. La prueba `tests/test_render_theme.c` se ejecuta desde `sdcard/frogui` del repositorio principal, donde están los esquemas originales.
 
 FrogUI es obra de Tomasz Zubertowski, Desoxyn, Q_ta y demás colaboradores. Esta adaptación mantiene la [licencia de la interfaz](LICENSE) [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/deed.es). Cada dependencia conserva su licencia.
 

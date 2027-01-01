@@ -56,7 +56,7 @@
  * are both derived from this - see ui_menu_tick). */
 #define SAMPLE_RATE  44100
 /* Presentation only. Keep the system's version.txt and libretro identity. */
-#define LNR_RELEASE "v1.0.0-rc.3"
+#define LNR_RELEASE "v1.0.0-rc.4"
 #define LNR_BUILD "TreeFrogLNR " LNR_RELEASE
 /* roms root: resolved at init. Prefer roms/, accept ROMS/ (exfat-mounted cards
  * are case-sensitive on this kernel), create roms/ if neither exists, so the
@@ -89,7 +89,6 @@ static bool port_migration_current_ok;
 #define PCSX4ALL_BIN SDCARD_BASE "/cubegm/pcsx4all"
 #define PICO286_BIN  SDCARD_BASE "/cubegm/pico286"
 #define LGPT_BIN     SDCARD_BASE "/cubegm/lgpt"
-#define ROCKBOX_BIN  SDCARD_BASE "/cubegm/rockbox.sh"  /* wrapper sets HOME+SDL env */
 #define EBOOK_BIN    SDCARD_BASE "/cubegm/ebook"        /* MuPDF ebook reader (epub/mobi/pdf) */
 #define THEME_INSTALLER_BIN SDCARD_BASE "/cubegm/theme_installer.sh"
 #define THEME_INSTALL_STATUS SDCARD_BASE "/frogui/theme-install-status.txt"
@@ -217,7 +216,6 @@ static const ConsoleMapping console_mappings[] = {
     {"nds",    DSPERATE_BIN},                        /* Nintendo DS (DSperate standalone) */
     {"j2me",   J2ME_CORE},                           /* J2ME / MIDP 2.0 (.jar/.jad) */
     {"lgpt",   LGPT_BIN},                            /* LittleGPTracker (standalone, launched directly) */
-    {"rockbox", ROCKBOX_BIN},                        /* Rockbox music player (standalone) */
     {"Ebook",  EBOOK_BIN},                           /* ebook reader (epub/mobi/pdf, standalone) */
     {"ebook",  EBOOK_BIN},
     {"videos", VIDEO_BIN},                          /* MP4/MKV/AVI/etc. (standalone) */
@@ -517,7 +515,7 @@ static retro_input_state_t       input_state_cb = NULL;
 #define min(a,b) ((a)<(b)?(a):(b))
 #endif
 
-typedef struct { char name[256]; int is_dir; } DirEntry;
+typedef struct { char name[256]; int is_dir; uint32_t title; } DirEntry;
 
 static DirEntry *entries    = NULL;
 static int entry_count      = 0;
@@ -599,7 +597,7 @@ static bool viewing_search    = false;     /* showing results list */
 static char search_query[64]  = "";
 static int  search_kbd_r = 0, search_kbd_c = 0;
 static char search_scope[MAX_PATH_LEN] = "";
-typedef struct { char name[256]; char path[MAX_PATH_LEN]; } SearchResult;
+typedef struct { char name[256]; char path[MAX_PATH_LEN]; uint32_t title; } SearchResult;
 static SearchResult *search_results = NULL;
 static int search_results_count = 0, search_results_cap = 0;
 
@@ -1240,6 +1238,7 @@ static int settings_game_switcher = 1;  /* recents as box-art carousel: 0=off, 1
 static int settings_apps_in_settings = 0;
 static int settings_rounded_screenshots = 0;
 static int settings_language;
+static bool language_wait_release;
 typedef struct {
     unsigned mask;
     int quick_resume, autosave_autoload, layout, pillboxes;
@@ -1277,7 +1276,7 @@ static void theme_sync_artwork_pack(void) {
 int frogui_battery_color_mode(void) { return settings_battery_color; }
 static int frogui_stock_battery_indicator(void) { return settings_stock_battery; }
 static int settings_return_to_list = 1;
-static int settings_favorites_first;
+static int settings_favorites_first = 1;
 /* Preserve the D8 key independently if present, for a rollback. */
 static int legacy_arcade_priority = -1;
 enum { TURBO_ON, TURBO_AUTO, TURBO_OFF };
@@ -1969,7 +1968,7 @@ static void settings_volume_commit_final(void) {
     volume_last_commit_ms = monotonic_ms();
 }
 
-static void settings_save_file(void);
+static int settings_save_file(void);
 
 static int settings_palette_index(const char *name) {
     extern const int theme_count;
@@ -2076,22 +2075,44 @@ static void settings_select_default_ui_theme(void) {
     }
 }
 
+static int language_index(const char *code) {
+    for (int i=0; i<i18n_language_count(); ++i)
+        if (!strcasecmp(code,i18n_language_code_at(i))) return i;
+    return -1;
+}
+
+static void settings_load_language(int explicit_language) {
+    if (!explicit_language && d4_on_sf3500() && lnr_active()) {
+        int es = language_index("es_ES");
+        if (es >= 0) settings_language = es;
+    }
+    if (i18n_init(i18n_language_code_at(settings_language))) return;
+    /* A damaged translation must not leave the menu with a partial table. */
+    for (int i=0; i<i18n_language_count(); ++i) {
+        if (i != settings_language && i18n_init(i18n_language_code_at(i))) {
+            settings_language = i;
+            return;
+        }
+    }
+    settings_language = 0;
+    i18n_init("en_US");
+}
+
 /* Only adopt the LNR profile on a stock SF3500 installation. An explicit
  * theme or language remains selectable and survives the next boot. */
-static void lnr_first_start(int has_lnr, int explicit_language, int stock_theme) {
+static void lnr_first_start(int has_lnr, int stock_theme) {
     const char *device = getenv("TF_DEVICE");
     if (has_lnr || !device || strcmp(device, "SF3500") || !stock_theme) return;
     for (int i = 1; i < render_scheme_count; ++i) {
         if (strcasecmp(render_scheme_files[i], "Retrowave-LNR")) continue;
         ui_theme_select(UI_BUILTIN_THEME_COUNT+i-1);
-        if (!explicit_language)
-            for (int j=0; j<i18n_language_count(); ++j)
-                if (!strcmp(i18n_language_code_at(j), "es_ES")) settings_language = j;
         break;
     }
 }
 
 static void settings_load_file(void) {
+    settings_favorites_first = 1;
+    settings_language = 0;
     RtcBumpPrefs bump={-1,-1};
     settings_rtc_bump_seconds=rtc_bump_resolve(bump);
     settings_quick_resume = settings_autosave_autoload = 0;
@@ -2111,8 +2132,8 @@ static void settings_load_file(void) {
     FILE *f = fopen(SETTINGS_FILE, "r");
     if (!f) {
         settings_select_default_ui_theme();
-        lnr_first_start(0,0,1);
-        i18n_init(i18n_language_code_at(settings_language));
+        lnr_first_start(0,1);
+        settings_load_language(0);
         settings_apply_style_defaults();
         settings_palette_sync_from_style();
         return;
@@ -2130,6 +2151,7 @@ static void settings_load_file(void) {
         }
         if (len && line[len-1]=='\n') line[--len]=0;
         if (len && line[len-1]=='\r') line[--len]=0;
+        if (len >= 3 && !memcmp(line,"\xef\xbb\xbf",3)) memmove(line,line+3,len-2);
         char *eq = strchr(line, '=');
         if (!eq) continue;
         *eq = '\0';
@@ -2167,12 +2189,11 @@ static void settings_load_file(void) {
             lnr_aspect = !strcmp(val, lnr_aspect_keys[1]) ? 1 :
                          !strcmp(val, lnr_aspect_keys[2]) ? 2 : 0;
         } else if (strcmp(line, "language") == 0) {
-            explicit_language = true;
-            for (int i = 0; i < i18n_language_count(); i++)
-                if (strcasecmp(val, i18n_language_code_at(i)) == 0) {
-                    settings_language = i;
-                    break;
-                }
+            int idx=language_index(val);
+            if (idx >= 0) {
+                settings_language = idx;
+                explicit_language = true;
+            }
         } else if (strcmp(line, "wallpaper") == 0) {
             settings_wallpaper_idx = 0;   /* default None */
             for (int i = 1; i < wallpaper_count; i++)
@@ -2312,7 +2333,8 @@ static void settings_load_file(void) {
         } else if (strcmp(line, "user_font") == 0) {
             snprintf(settings_overrides.font, sizeof settings_overrides.font, "%s", val);
         } else if (!strcmp(line,"favorites_first")) {
-            settings_favorites_first=!strcmp(val,"on");
+            if (!strcmp(val,"off") || !strcmp(val,"on"))
+                settings_favorites_first=!strcmp(val,"on");
         } else if (!strcmp(line,"lnr_logs")) {
             settings_log_level=(!strcmp(val,"1") || !strcmp(val,"2") || !strcmp(val,"3")) ? val[0]-'0' : 0;
         } else if (!strcmp(line,"lnr_turbo")) {
@@ -2386,9 +2408,9 @@ static void settings_load_file(void) {
     }
     if (!has_ui_theme && settings_style == STYLE_VERTICAL)
         settings_select_default_ui_theme();
-    lnr_first_start(has_lnr, explicit_language, settings_horizontal_active() ||
+    lnr_first_start(has_lnr, settings_horizontal_active() ||
                     (!has_ui_theme && settings_style == STYLE_VERTICAL));
-    i18n_init(i18n_language_code_at(settings_language));
+    settings_load_language(explicit_language);
     settings_palette_sync_from_style();
     settings_apply_style_defaults();
     /* The shared system volume (cubevol persistentmem - what the PHYSICAL
@@ -2444,7 +2466,9 @@ static int settings_write_config(void) {
     extern const Theme themes[];
     settings_palette_sync_to_style();
     mkdir_p(SETTINGS_DIR);
-    FILE *f = fopen(SETTINGS_FILE, "w");
+    /* Keep a working settings file until the whole replacement is on disk. */
+    const char *pending = SETTINGS_FILE ".lnr-new";
+    FILE *f = fopen(pending, "w");
     if (!f) { dbg("settings save: fopen failed"); return 0; }
     fprintf(f, "theme=%s\n", themes[settings_treefrogui_theme_idx].name);
     fprintf(f, "horizontal_theme=%s\n", themes[settings_horizontal_theme_idx].name);
@@ -2529,17 +2553,20 @@ static int settings_write_config(void) {
             settings_section_open[4] ? 1 : 0, settings_section_open[5] ? 1 : 0);
     int ok = !ferror(f) && fflush(f) == 0 && fsync(fileno(f)) == 0;
     if (fclose(f)) ok = 0;
-    return ok;
+    if (ok && rename(pending, SETTINGS_FILE) == 0) return 1;
+    unlink(pending);
+    return 0;
 }
 
-static void settings_save_file(void) {
-    if (!settings_write_config()) return;
+static int settings_save_file(void) {
+    if (!settings_write_config()) return 0;
     cube_pmem_backlight_sync(settings_brightness);
     settings_write_volume();
     sync();  /* SD-card flush */
     { char buf[64]; snprintf(buf, sizeof(buf), "settings save: filter=%s idx=%d",
                                                 filter_names[settings_filter_idx], settings_filter_idx);
       dbg(buf); }
+    return 1;
 }
 
 static const char* get_basename(const char *path) {
@@ -2660,7 +2687,7 @@ static SystemLabel system_labels[] = {
     {"chip8", "CHIP-8"}, {"arduboy", "Arduboy"},
     {"arduous", "Arduboy - Accurate"}, {"vec", "Vectrex"},
     {"o2em", "Odyssey 2"}, {"gme", "Game Music"},
-    {"gong", "Pong"}, {"vapor", "VaporSpec"}, {"rockbox", "Rockbox"},
+    {"gong", "Pong"}, {"vapor", "VaporSpec"},
     {"music", "Music Player"}, {"audio", "Music Player"}, {"videos", "Videos"},
     {"video", "Videos"}, {"images", "Images"}, {"photos", "Images"}
 };
@@ -3063,6 +3090,71 @@ static int folder_has_games(const char *path, int depth) {
                                      * (e.g. extension-whitelist edits). */
 #define CACHE_MAX_ENTRIES 100000   /* sanity cap to reject a corrupt count */
 
+#include "lnr_gamelist.h"
+
+/* A one-based offset survives a moving string pool and the in-place favourite
+ * reorder. Retain only the names used by this view, never catalogue paths or
+ * the XML. Drawing a row needs no filesystem access, lookup or allocation. */
+static GmPool lnr_titles;
+static void titles_clear(void) {
+    free(lnr_titles.bytes);
+    lnr_titles=(GmPool){0};
+}
+static uint32_t title_save(const char *s) {
+    if (!s) return 0;
+    uint32_t off=lnr_titles.used, n=strlen(s)+1;
+    if (!gm_reserve(&lnr_titles,n)) return 0;
+    memcpy(lnr_titles.bytes+off,s,n);
+    lnr_titles.used+=n;
+    return off+1;
+}
+static const char *entry_label(const DirEntry *e) {
+    if (e->title && e->title<=lnr_titles.used) return lnr_titles.bytes+(e->title-1);
+    return e->name;
+}
+static void titles_for_folder(const char *dir) {
+    GmIndex g={0};
+    if (!entry_count || is_image_library_path(dir) ||
+        !gm_open(&g,ROMS_PATH,dir,settings_file_cache,1)) return;
+    size_t len=strlen(dir);
+    for (int i=0;i<entry_count;i++) {
+        DirEntry *e=entries+i;
+        if (e->is_dir) continue;
+        char relative[GM_MAX_PATH];
+        const char *key=e->name;
+        if (g.base<=len) {
+            int n=snprintf(relative,sizeof relative,"%s/%s",dir+g.base,e->name);
+            if (n<0 || (size_t)n>=sizeof relative) continue;
+            key=relative;
+        }
+        e->title=title_save(gm_lookup(&g,key));
+    }
+    gm_free(&g);
+}
+/* Favourites and Recents may mix folders. Open each folder once on entry,
+ * release its temporary index before moving on to the next. */
+static void titles_for_paths(const char *const *paths,int count) {
+    unsigned char done[MAX_FAVORITES+MAX_RECENT_GAMES]={0};
+    if (count>(int)sizeof done) return;
+    for (int i=0;i<count;i++) {
+        if (done[i]) continue;
+        const char *p=paths[i], *slash=strrchr(p,'/');
+        if (!slash || slash==p || slash-p>=GM_MAX_PATH) continue;
+        size_t len=(size_t)(slash-p);
+        char dir[GM_MAX_PATH];
+        memcpy(dir,p,len);
+        dir[len]=0;
+        GmIndex g={0};
+        gm_open(&g,ROMS_PATH,dir,settings_file_cache,1);
+        for (int j=i;j<count;j++) {
+            if (strncmp(paths[j],p,len+1) || strchr(paths[j]+len+1,'/')) continue;
+            done[j]=1;
+            if (g.count) entries[j].title=title_save(gm_lookup(&g,paths[j]+g.base));
+        }
+        gm_free(&g);
+    }
+}
+
 static int lnr_can_psp(void) {
     return d4_on_sf3500() && (!access(PPSSPP_BIN,X_OK) ||
                             !access(CORES_PATH "/ppsspp_libretro.so",R_OK));
@@ -3224,13 +3316,24 @@ static void d6_pin_folder(const char *path,int root) {
     free(keep);
     d6_pinned=n;
 }
-/* The highlighted ROM follows its star. Move just the changed row. */
+/* On add, advance in the old browsing order. Moving one row to the front
+ * does not change the original successor's index. At the end keep the last
+ * unpinned game, or the just-added game when all are pinned. */
 static void d6_move_star(int add) {
     int from=selected_index,to;
-    if(!settings_favorites_first || viewing_search || viewing_favourites ||
-        viewing_recents || viewing_apps || apps_browsing || viewing_activity ||
-        !strcmp(current_path,ROMS_PATH) || is_image_library_path(current_path) ||
-        from<0 || from>=entry_count || entries[from].is_dir || d6_pinned>entry_count) return;
+    if (viewing_favourites || viewing_recents || viewing_apps || apps_browsing ||
+        viewing_activity || from<0 || from>=entry_count || entries[from].is_dir) return;
+    if (!viewing_search && (!strcmp(current_path,ROMS_PATH) || is_image_library_path(current_path))) return;
+    int next=from+1;
+    while (add && next<entry_count && entries[next].is_dir) ++next;
+    if (!settings_favorites_first || viewing_search || d6_pinned>entry_count) {
+        if (add && next<entry_count) {
+            selected_index=next;
+            if (next>=scroll_offset+VISIBLE_ENTRIES) scroll_offset=next-VISIBLE_ENTRIES+1;
+        }
+        ++lnr_settings_rev;
+        return;
+    }
     DirEntry tmp=entries[from];
     if(add && from>=d6_pinned) {
         to=d6_lower(&tmp,0,d6_pinned);
@@ -3242,15 +3345,20 @@ static void d6_move_star(int add) {
         --d6_pinned;
     } else return;
     entries[to]=tmp;
-    int offset=from-scroll_offset;
+    if (add) {
+        if (next<entry_count) to=next;
+        else if (from>=d6_pinned && !entries[from].is_dir) to=from;
+    }
     selected_index=to;
-    scroll_offset=to-(offset>=0 && offset<LNR_ITEMS ? offset:0);
-    if(scroll_offset<0) scroll_offset=0;
+    int rows=lnr_active() ? LNR_ITEMS : VISIBLE_ENTRIES;
+    if (to<scroll_offset) scroll_offset=to;
+    if (to>=scroll_offset+rows) scroll_offset=to-rows+1;
     lnr_art_relist();
     ++lnr_settings_rev;
 }
 
 static void scan_directory(const char *path) {
+    titles_clear();
     lnr_art_relist();
     /* An unopenable dir is NOT an early return: fall through with an empty
      * listing so the root still gets its Settings/Recents rows. The old
@@ -3327,8 +3435,9 @@ static void scan_directory(const char *path) {
             }
             if (entry_count >= entry_capacity) {
                 entry_capacity = entry_capacity ? entry_capacity*2 : INITIAL_ENTRIES_CAPACITY;
-                entries = realloc(entries, entry_capacity * sizeof(DirEntry));
-                if (!entries) { closedir(dir); return; }
+                DirEntry *grown=realloc(entries,entry_capacity*sizeof *entries);
+                if (!grown) { entry_capacity=entry_count; closedir(dir); goto done; }
+                entries=grown;
             }
             strncpy(entries[entry_count].name, e->d_name, 255);
             entries[entry_count].name[255] = '\0';
@@ -3374,8 +3483,9 @@ static void scan_directory(const char *path) {
         int extras = has_favs;
         while (entry_count + extras > entry_capacity) {
             entry_capacity = entry_capacity ? entry_capacity*2 : INITIAL_ENTRIES_CAPACITY;
-            entries = realloc(entries, entry_capacity * sizeof(DirEntry));
-            if (!entries) goto done;
+            DirEntry *grown=realloc(entries,entry_capacity*sizeof *entries);
+            if (!grown) { entry_capacity=entry_count; goto done; }
+            entries=grown;
         }
         if (has_favs) {
             memmove(&entries[1], &entries[0], entry_count * sizeof(DirEntry));
@@ -3386,8 +3496,10 @@ static void scan_directory(const char *path) {
         }
     }
 done:
+    if (!entries) entry_count=0;
+    for (int i=0;i<entry_count;i++) entries[i].title=0;
+    if (!at_root && !apps_browsing) titles_for_folder(path);
     d6_pin_folder(path,at_root);
-    if (!entries) entry_count = 0;   /* belt: renderer must never walk NULL */
     viewing_recents = false;
     viewing_favourites = false;
     viewing_apps = false;
@@ -3527,6 +3639,7 @@ static void render_game_switcher(uint16_t *framebuffer) {
     if (selected_index < 0) selected_index = 0;
     if (selected_index >= n) selected_index = n - 1;
     const RecentGame *g = &list[selected_index];
+    const char *display=selected_index<entry_count ? entry_label(entries+selected_index) : g->game_name;
 
     lnr_art_focus(g->full_path,selected_index,n,lnr_media,-1);
     /* Onion-style: keep the capture at full panel geometry in both modes and
@@ -3611,7 +3724,7 @@ static void render_game_switcher(uint16_t *framebuffer) {
                          card_w - UI_S(20), UI_S(1), COLOR_BG);
         font_draw_text(framebuffer, SCREEN_WIDTH, SCREEN_HEIGHT,
                        card_x + UI_S(12), footer_y + UI_S(7),
-                       g->game_name, COLOR_SELECT_TEXT);
+                       display, COLOR_SELECT_TEXT);
         char info[96];
         long secs = playtime_lookup(g->full_path);
         if (secs >= 3600)
@@ -3635,20 +3748,20 @@ static void render_game_switcher(uint16_t *framebuffer) {
     int byb = SCREEN_HEIGHT - barh;
     render_fill_rect(framebuffer, 0, byb, SCREEN_WIDTH, barh, COLOR_SELECT_BG);
     if (game_switcher_fullscreen) {
-        int nw = font_measure_text(g->game_name);
+        int nw = font_measure_text(display);
         int nx = (SCREEN_WIDTH - nw) / 2;
         if (selected_index > 0)
             font_draw_text(framebuffer, SCREEN_WIDTH, SCREEN_HEIGHT, PADDING,
                            byb + UI_S(8), "<", COLOR_SELECT_TEXT);
         font_draw_text(framebuffer, SCREEN_WIDTH, SCREEN_HEIGHT, nx,
-                       byb + UI_S(8), g->game_name, COLOR_SELECT_TEXT);
+                       byb + UI_S(8), display, COLOR_SELECT_TEXT);
         if (selected_index + 1 < n)
             font_draw_text(framebuffer, SCREEN_WIDTH, SCREEN_HEIGHT,
                            SCREEN_WIDTH - PADDING - font_measure_text(">"),
                            byb + UI_S(8), ">", COLOR_SELECT_TEXT);
     } else {
         font_draw_text(framebuffer, SCREEN_WIDTH, SCREEN_HEIGHT, PADDING,
-                       byb + UI_S(8), g->game_name, COLOR_SELECT_TEXT);
+                       byb + UI_S(8), display, COLOR_SELECT_TEXT);
         char info[96];
         long secs = playtime_lookup(g->full_path);
         if (secs >= 3600)
@@ -3721,19 +3834,25 @@ static void enter_recents_view(void) {
     lnr_art_relist();
     const RecentGame *rg = recent_games_get_list();
     int rc = recent_games_get_count();
-    while (rc > entry_capacity) {
-        entry_capacity = entry_capacity ? entry_capacity*2 : INITIAL_ENTRIES_CAPACITY;
-        DirEntry *ne = realloc(entries, entry_capacity * sizeof(DirEntry));
+    const char *paths[MAX_RECENT_GAMES];
+    if (rc>MAX_RECENT_GAMES) rc=MAX_RECENT_GAMES;
+    if (rc>entry_capacity) {
+        DirEntry *ne=realloc(entries,(size_t)rc*sizeof *entries);
         if (!ne) return;
-        entries = ne;
+        entries=ne;
+        entry_capacity=rc;
     }
+    titles_clear();
     entry_count = 0;
     for (int i = 0; i < rc; i++) {
+        paths[i]=rg[i].full_path;
+        entries[i].title=0;
         strncpy(entries[entry_count].name, rg[i].game_name, 255);
         entries[entry_count].name[255] = '\0';
         entries[entry_count].is_dir = 0;
         entry_count++;
     }
+    titles_for_paths(paths,rc);
     viewing_recents = true;
     game_switcher_fullscreen = false;
     selected_index = 0; scroll_offset = 0;
@@ -3743,18 +3862,23 @@ static void enter_favourites_view(void) {
     lnr_art_relist();
     const FavoriteGame *list = favorites_get_list();
     int count = favorites_get_count();
-    while (count > entry_capacity) {
-        size_t capacity = entry_capacity ? entry_capacity * 2 : INITIAL_ENTRIES_CAPACITY;
-        DirEntry *next = realloc(entries, capacity * sizeof(*entries));
+    const char *paths[MAX_FAVORITES];
+    if (count>MAX_FAVORITES) count=MAX_FAVORITES;
+    if (count>entry_capacity) {
+        DirEntry *next=realloc(entries,(size_t)count*sizeof *entries);
         if (!next) return;
-        entries = next;
-        entry_capacity = capacity;
+        entries=next;
+        entry_capacity=count;
     }
+    titles_clear();
     entry_count = 0;
     for (int i = 0; i < count; i++) {
+        paths[i]=list[i].full_path;
+        entries[i].title=0;
         snprintf(entries[entry_count].name, sizeof entries[entry_count].name, "%s", list[i].game_name);
         entries[entry_count++].is_dir = 0;
     }
+    titles_for_paths(paths,count);
     viewing_favourites = true;
     selected_index = 0;
     scroll_offset = 0;
@@ -3763,6 +3887,7 @@ static void enter_favourites_view(void) {
 /* Activity Tracker reads the complete durable picoarch playtime ledger, so it
  * is not limited to the ten-item Recents list. */
 static void enter_activity_view(void) {
+    titles_clear();
 	FILE *f = fopen("/mnt/sdcard/frogui/play_sessions.txt", "r");
 	char line[MAX_PATH_LEN + 96];
 	activity_count = 0;
@@ -3830,6 +3955,7 @@ static void enter_activity_view(void) {
         base = base ? base + 1 : activity_paths[i];
         strncpy(entries[entry_count].name, base, 255);
         entries[entry_count].name[255] = '\0';
+        entries[entry_count].title=0;
         char *dot = strrchr(entries[entry_count].name, '.'); if (dot) *dot = '\0';
         entries[entry_count].is_dir = 0;
         entry_count++;
@@ -4006,7 +4132,6 @@ static const AppEntry app_defs[] = {
     {"themes", NULL, "Theme Installer", "themes", NULL, NULL},
     {"videos", "app.videos", "Videos", "videos", "video", NULL},
     {"music", "app.music_mp3", "Music / MP3", "music", "audio", NULL},
-    {"rockbox", "app.rockbox", "Rockbox", "rockbox", NULL, NULL},
     {"reboot", "app.reboot", "Reboot", NULL, NULL, REBOOT_BIN},
     {"shutdown", "app.shutdown", "Shutdown", NULL, NULL, SHUTDOWN_BIN},
 };
@@ -4067,6 +4192,7 @@ static void open_theme_installer(void) {
 }
 
 static int is_app_folder_name(const char *name) {
+    /* Hide retired app directories left by an in-place update as well. */
     return name && (!strcasecmp(name, "rockbox") || !strcasecmp(name, "music") ||
                     !strcasecmp(name, "audio") || !strcasecmp(name, "videos") ||
                     !strcasecmp(name, "video") || !strcasecmp(name, "images") ||
@@ -4076,6 +4202,7 @@ static int is_app_folder_name(const char *name) {
 }
 
 static void scan_apps_tab(void) {
+    titles_clear();
     strncpy(current_path, ROMS_PATH, MAX_PATH_LEN - 1);
     current_path[MAX_PATH_LEN - 1] = '\0';
     apps_root_path[0] = '\0';
@@ -4099,6 +4226,7 @@ static void scan_apps_tab(void) {
         }
         strncpy(entries[entry_count].name, app_defs[i].key, sizeof(entries[entry_count].name) - 1);
         entries[entry_count].name[sizeof(entries[entry_count].name) - 1] = '\0';
+        entries[entry_count].title=0;
         entries[entry_count].is_dir = 1;
         entry_count++;
     }
@@ -4146,6 +4274,7 @@ static int restore_games_tab_entries(void) {
         entries = grown;
         entry_capacity = games_tab_entry_count;
     }
+    titles_clear();
     memcpy(entries, games_tab_entries,
            (size_t)games_tab_entry_count * sizeof(*entries));
     entry_count = games_tab_entry_count;
@@ -4317,7 +4446,7 @@ static void request_standalone_launch(const char *bin_path, const char *rom_path
     write_picoarch_skin();
     FILE *f = fopen(LAUNCH_FILE, "w");
     if (!f) { dbg("standalone_launch: fopen failed"); return; }
-    if (strcmp(bin_path,EBOOK_BIN) && strcmp(bin_path,ROCKBOX_BIN) && strcmp(bin_path,VIDEO_BIN))
+    if (strcmp(bin_path,EBOOK_BIN) && strcmp(bin_path,VIDEO_BIN))
         d4_save_browser(rom_path);
     fprintf(f, "standalone\n%s\n%s\n", bin_path, rom_path);
     fclose(f);
@@ -4332,7 +4461,7 @@ static void request_standalone_launch(const char *bin_path, const char *rom_path
     /* Media playback is an app, not a game: keep MP3/video launches out of
      * Recents so that list remains useful for actual games. */
     if (!(strcmp(bin_path, EBOOK_BIN) == 0 && strstr(rom_path, "/media/manuals/")) &&
-        strcmp(bin_path, ROCKBOX_BIN) != 0 && strcmp(bin_path, VIDEO_BIN) != 0 &&
+        strcmp(bin_path, VIDEO_BIN) != 0 &&
         strcmp(bin_path, FROGSHELL_CORE) != 0 &&
         strcmp(bin_path, THEME_INSTALLER_BIN) != 0) {
         dbg("standalone_launch: calling recent_games_add");
@@ -4388,7 +4517,6 @@ static bool is_standalone_bin(const char *name) {
     return name && (strcmp(name, PCSX4ALL_BIN) == 0 ||
                     strcmp(name, PICO286_BIN)  == 0 ||
                     strcmp(name, LGPT_BIN)     == 0 ||
-                    strcmp(name, ROCKBOX_BIN)  == 0 ||
                     strcmp(name, EBOOK_BIN)    == 0 ||
                     strcmp(name, VIDEO_BIN)    == 0 ||
                     strcmp(name, IMAGE_BIN)    == 0 ||
@@ -4424,7 +4552,7 @@ static int str_icontains(const char *hay, const char *needle) {
     return 0;
 }
 
-static void search_add_result(const char *name, const char *path) {
+static void search_add_result(const char *name, const char *path, const char *title) {
     if (search_results_count >= search_results_cap) {
         int nc = search_results_cap ? search_results_cap * 2 : 128;
         SearchResult *nr = realloc(search_results, nc * sizeof(SearchResult));
@@ -4432,12 +4560,13 @@ static void search_add_result(const char *name, const char *path) {
         search_results = nr; search_results_cap = nc;
     }
     SearchResult *r = &search_results[search_results_count];
+    r->title=title_save(title);
     strncpy(r->name, name, sizeof(r->name) - 1); r->name[sizeof(r->name)-1] = '\0';
     strncpy(r->path, path, sizeof(r->path) - 1); r->path[sizeof(r->path)-1] = '\0';
     search_results_count++;
 }
 
-static void search_walk(const char *dir, int depth) {
+static void search_walk(const char *dir, int depth, const GmIndex *parent) {
     DIR *d = opendir(dir);
     if (!d) return;
     struct dirent *e;
@@ -4445,41 +4574,51 @@ static void search_walk(const char *dir, int depth) {
     const char *sf = get_console_folder(dir);
     if (sf) { strncpy(sys_folder, sf, sizeof(sys_folder) - 1); sys_folder[sizeof(sys_folder) - 1] = '\0'; }
     else sys_folder[0] = '\0';
+    GmIndex local={0};
+    const GmIndex *catalog=gm_open(&local,ROMS_PATH,dir,settings_file_cache,!parent) ? &local : parent;
     while ((e = readdir(d)) && search_results_count < 2000) {
         if (e->d_name[0] == '.') continue;
         char p[MAX_PATH_LEN];
-        snprintf(p, sizeof(p), "%s/%s", dir, e->d_name);
+        int n=snprintf(p,sizeof p,"%s/%s",dir,e->d_name);
+        if (n<0 || (size_t)n>=sizeof p) continue;
         int isdir = dirent_is_dir(dir, e);
         if (isdir < 0 || (isdir && lnr_resource_dir(dir, e->d_name))) continue;
         if (isdir) {
-            if (depth < 3 && (!is_psp_folder(e->d_name) || lnr_can_psp())) search_walk(p, depth + 1);
-        } else if (str_icontains(e->d_name, search_query)) {
+            if (!strcmp(dir,ROMS_PATH) && is_app_folder_name(e->d_name)) continue;
+            if (depth < 3 && (!is_psp_folder(e->d_name) || lnr_can_psp())) search_walk(p,depth+1,catalog);
+        } else {
+            if (!strcasecmp(e->d_name,"gamelist.xml")) continue;
+            const char *title=catalog ? gm_lookup(catalog,p+catalog->base) : NULL;
+            if (!str_icontains(e->d_name,search_query) && !(title && str_icontains(title,search_query))) continue;
             /* Same per-system whitelist as the browser, so search results never
              * resurrect the hidden companion files (PS1 .bin tracks). The
              * extension is isolated once here (review: normalize per entry). */
             const char *ext = strrchr(e->d_name, '.');
             if (ext_filter_should_hide(sys_folder[0] ? sys_folder : NULL,
                                        ext ? ext + 1 : "")) continue;
-            search_add_result(e->d_name, p);
+            search_add_result(e->d_name,p,title);
         }
     }
+    gm_free(&local);
     closedir(d);
 }
 
 static void run_search(void) {
+    titles_clear();
     lnr_art_relist();
     search_results_count = 0;
     if (search_query[0])
-        search_walk(search_scope[0] ? search_scope : ROMS_PATH, 0);
+        search_walk(search_scope[0] ? search_scope : ROMS_PATH,0,NULL);
 
     /* mirror results into entries[] for the shared list renderer */
-    while (search_results_count > entry_capacity) {
-        entry_capacity = entry_capacity ? entry_capacity * 2 : INITIAL_ENTRIES_CAPACITY;
-        entries = realloc(entries, entry_capacity * sizeof(DirEntry));
-        if (!entries) return;
+    if (search_results_count>entry_capacity) {
+        DirEntry *next=realloc(entries,(size_t)search_results_count*sizeof *entries);
+        if (!next) search_results_count=entry_capacity;
+        else { entries=next; entry_capacity=search_results_count; }
     }
     entry_count = 0;
     for (int i = 0; i < search_results_count; i++) {
+        entries[i].title=search_results[i].title;
         strncpy(entries[entry_count].name, search_results[i].name, 255);
         entries[entry_count].name[255] = '\0';
         entries[entry_count].is_dir = 0;
@@ -4542,7 +4681,7 @@ static void launch_by_path(const char *path) {
         request_game_launch(ov, path);         /* explicit override → libretro */
     else if (core) {
         /* ps1 folder maps to pcsx_rearmed by default but we prefer the standalone
-         * pcsx4all when present; every other standalone (pico286/lgpt/rockbox) is
+         * pcsx4all when present; every other standalone (pico286/lgpt) is
          * caught generically by is_standalone_bin on the resolved core path. */
         if (is_ps1_folder(folder) && access(PCSX4ALL_BIN, F_OK) == 0)
             request_standalone_launch(PCSX4ALL_BIN, path);
@@ -5025,6 +5164,53 @@ static void rtc_sync_from_usb(void) {
 #include "lnr_order_editor.inc"
 #include "lnr_menu.inc"
 
+/* Save before making the change visible. Other writing systems still use
+ * the original restart path for font shaping and layout. */
+static void settings_change_language(int delta, bool shortcut) {
+    const int count = i18n_language_count();
+    const int previous = settings_language;
+    int next = shortcut ? language_index(lnr_es() ? "en_US" : "es_ES") : -1;
+    if (next < 0 && !shortcut) {
+        /* A truncated file elsewhere on the card must not block navigation. */
+        for (int step=1; step<count; ++step) {
+            int i = (previous + delta*step + count) % count;
+            if (i18n_init(i18n_language_code_at(i))) {
+                next = i;
+                break;
+            }
+        }
+    } else if (next >= 0 && !i18n_init(i18n_language_code_at(next))) {
+        next = -1;
+    }
+    if (next < 0) {
+        i18n_init(i18n_language_code_at(previous));
+        ui_toast_show(LNR_TEXT("Revisa los archivos de idioma","Check the language files"));
+        return;
+    }
+    settings_language = next;
+    if (!settings_save_file()) {
+        settings_language = previous;
+        i18n_init(i18n_language_code_at(previous));
+        ui_toast_show(LNR_TEXT("No se pudo guardar el idioma","Could not save language"));
+        return;
+    }
+    const char *from = i18n_language_code_at(previous);
+    const char *to = i18n_current_language();
+    if (lnr_active() && from &&
+        (!strcmp(from, "es_ES") || !strcmp(from, "en_US")) &&
+        (!strcmp(to, "es_ES") || !strcmp(to, "en_US"))) {
+        font_sync_language_fallback();
+        system_labels_refresh();
+        settings_build_vis_rows();
+        lnr_listing_dirty = 1;
+        language_wait_release = true;
+        return;
+    }
+    FILE *flag = fopen(LANGUAGE_RESTART_FLAG, "w");
+    if (flag) fclose(flag);
+    if (environ_cb) environ_cb(RETRO_ENVIRONMENT_SHUTDOWN, NULL);
+}
+
 static void handle_settings_menu(void) {
     extern const int theme_count;
     /* Settings used to use edge-only presses while the browser used the
@@ -5034,6 +5220,18 @@ static void handle_settings_menu(void) {
     bool down  = input_repeat(FROG_BTN_DOWN);
     bool left  = input_repeat(FROG_BTN_LEFT);
     bool right = input_repeat(FROG_BTN_RIGHT);
+
+    /* A held key can outlive a restart. Wait for its release only on the
+     * reopened language row, without masking unrelated controls. */
+    if (language_wait_release) {
+        uint32_t raw = input_get_raw_state();
+        const FrogButton keys[] = {FROG_BTN_LEFT,FROG_BTN_RIGHT,FROG_BTN_A};
+        for (unsigned i=0; i<sizeof keys/sizeof keys[0]; ++i) {
+            int bit = input_get_raw_bit(keys[i]);
+            if (bit>=0 && bit<32 && (raw & (1u<<bit))) return;
+        }
+        language_wait_release=false;
+    }
 
     if (settings_rtc_edit_active) {
         if (left) settings_rtc_edit_field = (settings_rtc_edit_field + RTC_FIELD_COUNT - 1) % RTC_FIELD_COUNT;
@@ -5148,23 +5346,10 @@ static void handle_settings_menu(void) {
             settings_rom_source = (settings_rom_source + delta + ROM_SOURCE_COUNT) % ROM_SOURCE_COUNT;
             break;
         case RT_LANGUAGE:
-            settings_language = (settings_language + delta + i18n_language_count()) % i18n_language_count();
-            /* Locale changes need a fresh FrogUI core instance. Reinitializing
-             * libretro from inside retro_run tears down picoarch itself, so
-             * leave a one-shot boot flag and ask the normal launcher loop to
-             * start us again. The new instance loads the saved locale before
-             * scanning or rendering any system labels. */
-            if (!i18n_init(i18n_language_code_at(settings_language))) {
-                settings_language = 0;
-                i18n_init(i18n_language_code_at(settings_language));
-            }
-            settings_save_file();
-            {
-                FILE *flag = fopen(LANGUAGE_RESTART_FLAG, "w");
-                if (flag) fclose(flag);
-            }
-            if (environ_cb)
-                environ_cb(RETRO_ENVIRONMENT_SHUTDOWN, NULL);
+            if (lnr_active() && input_was_pressed(FROG_BTN_A))
+                settings_change_language(1,true);
+            else if (input_was_pressed(right ? FROG_BTN_RIGHT : FROG_BTN_LEFT))
+                settings_change_language(delta,false);
             return;
         case RT_TOGGLE:
             if (r->val == &settings_favorites_first || r->val == &settings_hide_empty || r->val == &settings_file_cache ||
@@ -6236,10 +6421,15 @@ static void render_browser_grid(uint16_t *fb) {
         }
         if (!has_image) {
             const char *name = entries[idx].is_dir && strcmp(current_path, ROMS_PATH) == 0
-                             ? system_display_name(entries[idx].name) : entries[idx].name;
-            char initials[3] = {0};
-            initials[0] = name[0] ? name[0] : '?';
-            initials[1] = name[1] ? name[1] : '\0';
+                             ? system_display_name(entries[idx].name) : entry_label(entries+idx);
+            char initials[9]={0}; /* Two full UTF-8 characters, never half a title. */
+            size_t bytes=0;
+            for (int n=0;n<2 && name[bytes] && bytes<8;n++) {
+                ++bytes;
+                while (bytes<8 && ((unsigned char)name[bytes]&192)==128) ++bytes;
+            }
+            if (bytes) memcpy(initials,name,bytes);
+            else initials[0]='?';
             for (int i = 0; initials[i]; i++)
                 if (initials[i] >= 'a' && initials[i] <= 'z') initials[i] -= 32;
             int iw = font_measure_text(initials);
@@ -6250,9 +6440,9 @@ static void render_browser_grid(uint16_t *fb) {
 
         char label[256];
         const char *source = entries[idx].is_dir && strcmp(current_path, ROMS_PATH) == 0
-                           ? system_display_name(entries[idx].name) : entries[idx].name;
+                           ? system_display_name(entries[idx].name) : entry_label(entries+idx);
         snprintf(label, sizeof label, "%s", source);
-        if (!entries[idx].is_dir && settings_hide_extensions) {
+        if (!entries[idx].is_dir && !entries[idx].title && settings_hide_extensions) {
             char *dot = strrchr(label, '.');
             if (dot && dot != label) *dot = '\0';
         }
@@ -6546,7 +6736,7 @@ static void handle_input(void) {
             cur = core_override_lookup(NULL, core_picker_key);
         } else {
             snprintf(core_picker_title, sizeof(core_picker_title), LNR_TEXT("Juego   %s","Game: %s"),
-                     entries[selected_index].name);
+                     entry_label(entries+selected_index));
             cur = core_override_lookup(core_picker_key, NULL);
         }
         picker_order_for(core_picker_key,entries[selected_index].is_dir);
@@ -6604,22 +6794,16 @@ static void handle_input(void) {
         game_switcher_fullscreen = !game_switcher_fullscreen;
         goto input_done;
     }
-    if (input_was_pressed(FROG_BTN_Y) && selected_index < entry_count) {
+    if (input_was_pressed(FROG_BTN_Y) && selected_index >= 0 && selected_index < entry_count) {
         if (viewing_favourites) {
             /* Remove selected favourite */
             favorites_remove_by_index(selected_index);
             lnr_art_relist();
             ui_toast_show(LNR_TEXT("Quitado de favoritos","Removed from Favourites"));
-            /* Refresh favourites view */
-            const FavoriteGame *fl = favorites_get_list();
-            int fc = favorites_get_count();
-            entry_count = 0;
-            for (int i = 0; i < fc; i++) {
-                strncpy(entries[entry_count].name, fl[i].game_name, 255);
-                entries[entry_count].name[255] = '\0';
-                entries[entry_count].is_dir = 0;
-                entry_count++;
-            }
+            /* The remaining rows already have verified titles and paths. */
+            --entry_count;
+            memmove(entries+selected_index,entries+selected_index+1,
+                    (size_t)(entry_count-selected_index)*sizeof *entries);
             if (selected_index >= entry_count && selected_index > 0)
                 selected_index = entry_count - 1;
             if (entry_count == 0) {
@@ -7316,7 +7500,8 @@ void retro_init(void) {
     /* A language change requests a normal launcher restart. Consume the flag
      * once and reopen the same Settings row so the user can continue without
      * hunting through the menu. */
-    if (access(LANGUAGE_RESTART_FLAG, F_OK) == 0) {
+    language_wait_release = access(LANGUAGE_RESTART_FLAG, F_OK) == 0;
+    if (language_wait_release) {
         unlink(LANGUAGE_RESTART_FLAG);
         settings_menu_active = true;
         if (lnr_active()) { lnr_group=5; lnr_inside=1; lnr_sub=0; lnr_cursors[5]=0; }
@@ -7427,6 +7612,7 @@ void retro_deinit(void) {
     free(games_tab_entries); games_tab_entries = NULL;
     games_tab_entry_count = 0;
     free_thumbnail(&port_error_qr);
+    titles_clear();
     free(entries);     entries = NULL;
     entry_count = entry_capacity = 0;
 }
@@ -8327,7 +8513,7 @@ void retro_run(void) {
             int visible = min(entry_count - scroll_offset, VISIBLE_ENTRIES);
             for (int i = 0; i < visible; i++) {
                 int idx = scroll_offset + i;
-                const char *shown = entries[idx].name;
+                const char *shown = entry_label(entries+idx);
                 char disp[256];
                 if (viewing_apps && entries[idx].is_dir)
                     shown = app_label(entries[idx].name);
@@ -8338,7 +8524,7 @@ void retro_run(void) {
                 if ((settings_hide_extensions ||
                      (strncmp(current_path, ROMS_PATH, strlen(ROMS_PATH)) == 0 &&
                       strcmp(current_path + strlen(ROMS_PATH), "/ports") == 0)) &&
-                    !entries[idx].is_dir) {
+                    !entries[idx].is_dir && !entries[idx].title) {
                     strncpy(disp, entries[idx].name, sizeof disp - 1);
                     disp[sizeof disp - 1] = '\0';
                     char *dot = strrchr(disp, '.');

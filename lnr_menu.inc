@@ -98,7 +98,10 @@ static const char *lnr_help_for(int id) {
         if (settings_log_level==2) return LNR_TEXT("Mide en RAM y guarda al salir","Measure in RAM, save on exit");
         return LNR_TEXT("Incluye rutas y datos de diagnóstico","Includes paths and debug details");
     case ROW_SLEEP:return LNR_TEXT("Se aplica al reiniciar","Applied on restart");
-    case ROW_LANGUAGE:return LNR_TEXT("Al cambiar se reinicia el menú","Changing restarts the menu");
+    case ROW_LANGUAGE:
+        if (language_index(lnr_es() ? "en_US" : "es_ES") >= 0)
+            return LNR_TEXT("(A) English · Cambiar a inglés","(A) Español · Switch to Spanish");
+        return LNR_TEXT("Se reinicia el menú al cambiar","Changing restarts the menu");
     case ROW_REMAP:return LNR_TEXT("(A) Asignar botones","(A) Map buttons");
     case ROW_HIDEEXT:return LNR_TEXT("Solo cambia el nombre mostrado","Display names only");
     case ROW_FONT:return LNR_TEXT("Se conservan los alfabetos adicionales","Extra scripts use fallback fonts");
@@ -171,7 +174,7 @@ static int lnr_navigate(bool up,bool down,bool *left,bool *right) {
         settings_menu_idx=id;
         if(!settings_row_enabled(&settings_rows[id]))return 1;
         if(a&&lnr_editable(id)){
-            if(id==ROW_LANGUAGE||id==ROW_THEME)return 1;
+            if(id==ROW_THEME)return 1;
             *right=true;
         }
         if(a && id==ROW_VERSION)return 1;
@@ -236,8 +239,15 @@ static void lnr_option_value(int id,char *out,size_t cap) {
     case RT_PALETTE:s=theme_get_name(settings_theme_idx);break;
     case RT_THEME_PACK:s=theme_pack_disp[settings_theme_pack_idx];break;
     case RT_ICON_PACK:s=icon_pack_disp[settings_icon_pack_idx];break;
-    case RT_WALLPAPER:s=wallpaper_label();break;
-    case RT_WALLFIT:s=wallpaper_fit_names[settings_wallpaper_fit];break;
+    case RT_WALLPAPER:
+        s=wallpaper_label();
+        if(lnr_es() && !strcmp(s,"None"))s="Ninguno";
+        break;
+    case RT_WALLFIT:{
+        static const char *const es[WALL_FIT_N]={"Rellenar","Ajustar","Estirar","Centrar","Mosaico"};
+        s=lnr_es()?es[settings_wallpaper_fit]:wallpaper_fit_names[settings_wallpaper_fit];
+        break;
+    }
     case RT_LANGUAGE:
         snprintf(key,sizeof key,"language.%s",i18n_language_code_at(settings_language));
         s=tr_or(key,i18n_language_code_at(settings_language));break;
@@ -336,7 +346,7 @@ static void lnr_draw_browser(void) {
     for(int i=0;i<LNR_ITEMS && i+v.first<entry_count;i++){
         int id=v.first+i;
         const DirEntry *e=&entries[id];
-        const char *name=e->name;
+        const char *name=entry_label(e);
         if(v.root && !strcmp(name,FAVOURITES_ENTRY_NAME)) {
             name=LNR_TEXT("Favoritos","Favourites");
             v.stars |= 1u<<i;
@@ -352,7 +362,7 @@ static void lnr_draw_browser(void) {
             snprintf(stem,sizeof stem,"%s",e->name);
             char *dot=strrchr(stem,'.');
             if(dot && dot!=stem) {
-                if(settings_hide_extensions || !strcasecmp(dot,".sh"))
+                if(!e->title && (settings_hide_extensions || !strcasecmp(dot,".sh")))
                     v.rows[i][dot-stem]=0;
                 *dot=0;
             }

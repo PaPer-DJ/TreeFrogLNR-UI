@@ -99,7 +99,6 @@
   ,"app.image_viewer": "Image Viewer"
   ,"app.videos": "Videos"
   ,"app.music_mp3": "Music / MP3"
-  ,"app.rockbox": "Rockbox"
   ,"app.shutdown": "Выключение"
   ,"pico.menu.resume": "Resume game"
   ,"pico.menu.save_state": "Save state"
@@ -239,7 +238,6 @@
   "system.gme": "Игровая музыка",
   "system.gong": "Pong",
   "system.vapor": "VaporSpec",
-  "system.rockbox": "Rockbox",
   "system.music": "Музыкальный проигрыватель",
   "system.audio": "Музыкальный проигрыватель",
   "system.videos": "Видео",

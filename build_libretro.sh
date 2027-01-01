@@ -19,6 +19,10 @@ CC="${MIPS}gcc"
 
 cd "$SCRIPT_DIR"
 
+# Pair each LNR build with the Spanish pack that was validated against it.
+# The stock language directory on a user's card is never the source of truth.
+python3 tests/test_translations.py
+
 # Source and Object definitions
 HB_SRC="$HARFBUZZ_DIR/src/harfbuzz.cc"
 HB_OBJ="$HB_OUTDIR/harfbuzz.lo"
@@ -50,7 +54,7 @@ INCLUDES="-I. \
 CFLAGS="-mips32r2 -march=mips32r2 -mtune=24kc -mfp32 -mhard-float -mlong-calls -EL \
         --sysroot=$SYSROOT -fPIC -G0 -Wall $INCLUDES -Ofast \
         -ffunction-sections -fdata-sections \
-        -DPLATFORM_SF3000 -DNDEBUG -D__LIBRETRO__"
+        -DPLATFORM_SF3000 -DNDEBUG -D__LIBRETRO__ -DLNR_CORE_I18N"
 
 # Size-optimized HarfBuzz flags (Thread-safety preserved)
 HB_CFLAGS="$CFLAGS \
@@ -112,5 +116,8 @@ fi
 echo "Linking $TARGET..."
 $CC $LDFLAGS $OBJS $LDLIBS -o "$TARGET"
 
+mkdir -p "$OUTDIR/frogui/lang/lnr"
+cp lang/builtin/es_ES.json "$OUTDIR/frogui/lang/lnr/es_ES.json"
+cmp lang/builtin/es_ES.json "$OUTDIR/frogui/lang/lnr/es_ES.json"
 ls -la "$TARGET"
 echo "Build successful!"

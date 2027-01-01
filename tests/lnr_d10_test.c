@@ -8,7 +8,9 @@
 #include <unistd.h>
 #include <sys/stat.h>
 #include <dirent.h>
+static unsigned file_ops;
 static const char *card(const char *p) {
+    ++file_ops;
     assert(p && *p && !strstr(p,".."));
     return *p=='/' ? p+1 : p;
 }
@@ -30,7 +32,7 @@ static const char *lang="es_ES";
 const char *i18n_current_language(void) { return lang; }
 const char *tr(const char *s) { return s; }
 const RenderTheme *render_theme_current(void) {
-    static const RenderTheme theme={0};
+    static const RenderTheme theme={.visible_rows=8,.row_height=32};
     return &theme;
 }
 /* The settings parser and writer use these in place of hardware, themes
@@ -59,8 +61,13 @@ bool input_is_pressed(FrogButton b) { return key==b; }
 bool input_repeat(FrogButton b) { return key==b; }
 bool input_was_pressed(FrogButton b) { return key==b; }
 void lnr_art_relist(void) {}
-int favorites_get_count(void) { return 0; }
-const FavoriteGame *favorites_get_list(void) { return NULL; }
+static int fav_count;
+static FavoriteGame favs[MAX_FAVORITES];
+static RecentGame recent[MAX_RECENT_GAMES];
+int favorites_get_count(void) { return fav_count; }
+const FavoriteGame *favorites_get_list(void) { return favs; }
+int recent_games_get_count(void) { return 1; }
+const RecentGame *recent_games_get_list(void) { return recent; }
 static void press(FrogButton b) { key=b; order_edit_input(); }
 
 static void file(const char *path,const char *content) {
@@ -332,9 +339,9 @@ static void check_beta5(void) {
         {"rtc_bump_seconds=7\rjunk\nrtc_bump_minutes=2\n",120},
         {"rtc_bump_seconds=0003668\n",3665}
     };
-    assert(!strcmp(LNR_RELEASE,"v1.0.0-rc.3"));
+    assert(!strcmp(LNR_RELEASE,"v1.0.0-rc.4"));
     settings_load_file();
-    assert(settings_rtc_bump_seconds==5 && !lnr_input_classic && !lnr_aspect);
+    assert(settings_favorites_first && settings_rtc_bump_seconds==5 && !lnr_input_classic && !lnr_aspect);
     expect_saved_rtc(5,1);
     for(size_t i=0;i<sizeof cases/sizeof cases[0];++i) {
         file(SETTINGS_FILE,cases[i].config);
@@ -398,13 +405,180 @@ static void check_beta5(void) {
     settings_load_file();
     assert(!settings_rtc_bump_seconds);
     expect_saved_rtc(0,0);
-    puts("1.0 RC3 settings: RTC migration, bounds, round trips, labels, polling, aspect, legacy device OK");
+    puts("1.0 RC4 settings: RTC migration, bounds, round trips, labels, polling, aspect, legacy device OK");
+}
+
+#define TEST_DIR ROMS_PATH_DEFAULT "/catalog"
+#define CATALOG TEST_DIR "/gamelist.xml"
+static void check_large_catalog(void) {
+    FILE *f=fopen(CATALOG,"wb");
+    assert(f && fputs("<gameList>",f)>0);
+    for (int i=9999;i>=0;i--)
+        assert(fprintf(f,"<game id='%d'><path>./file%04d.zip</path><name>Game %04d &amp; "
+                         "More</name><desc>Long description omitted from the index</desc></game>\n",i,i,i)>0);
+    assert(fputs("</gameList>",f)>0 && !fclose(f));
+    GmIndex g={0};
+    for (int pass=1;pass<=2;pass++) {
+        assert(gm_open(&g,ROMS_PATH,TEST_DIR,1,1)==pass);
+        assert(g.count==10000 && g.pool.used<350000);
+        assert(!strcmp(gm_lookup(&g,"file0000.zip"),"Game 0000 & More"));
+        assert(!strcmp(gm_lookup(&g,"File9999.zip"),"Game 9999 & More"));
+        assert(!gm_lookup(&g,"file9876.7z"));
+        gm_free(&g);
+    }
+    f=fopen(CATALOG,"wb");
+    assert(f && !fseek(f,GM_MAX_XML,SEEK_SET) && fputc('x',f)=='x' && !fclose(f));
+    assert(!gm_open(&g,ROMS_PATH,TEST_DIR,1,1));
+    assert(!g.pool.bytes && !g.offset && !g.count);
+}
+static void check_catalog(void) {
+    file(SETTINGS_FILE,"favorites_first=off\n");
+    settings_load_file();
+    assert(!settings_favorites_first);
+    file(SETTINGS_FILE,"file_cache=on\n");
+    settings_load_file();
+    assert(settings_favorites_first && settings_file_cache);
+    assert(!mkdir(TEST_DIR,0755));
+    assert(!mkdir(TEST_DIR "/sub",0755));
+    file(TEST_DIR "/a.zip","");
+    file(TEST_DIR "/b.zip","");
+    file(TEST_DIR "/c.zip","");
+    file(TEST_DIR "/d.zip","");
+    file(TEST_DIR "/sub/a.zip","");
+    file(CATALOG,"\xef\xbb\xbf<?xml version=\"1.0\"?><gameList>\n"
+         "<!-- <game><path>./a.zip</path><name>hidden</name></game> -->"
+         "<game id=\"3\"><name><![CDATA[  C <3 & Ñ  ]]></name><path>./c.zip</path></game>"
+         "<game><path>./a.ZIP</path><name> A &amp; B &#x00F1; &#225; </name></game>"
+         "<game><path>./a.zip</path><name>Duplicate</name></game>"
+         "<game><path>b.zip</path><name>Mr. Do!</name><image>./fake.png</image></game>"
+         "<game><path>.\\sub\\a.zip</path><name>Subfolder</name></game>"
+         "<game><path>../d.zip</path><name>Traversal</name></game>"
+         "<game><path>/d.zip</path><name>Absolute</name></game>"
+         "<game><path>d.zip</path><name>&nope;</name></game>"
+         "<game><path>d.zip</path><name>&#xD812;</name></game>"
+         "<game><path>d.zip</path><name>\xc0\x80</name></game>"
+         "<game><path>d.zip</path><name><b>D</b></name></game>"
+         "<game><path>d.zip</path><name/></game>"
+         "<game><path>no-rom.zip</path><name>Absent</name></game>"
+         "</gameList>");
+    strcpy(current_path,TEST_DIR);
+    scan_directory(TEST_DIR);
+    assert(entry_count==5 && entries[0].is_dir);
+    assert(!strcmp(entry_label(entries+1),"A & B ñ á"));
+    assert(!strcmp(entry_label(entries+2),"Mr. Do!"));
+    assert(!strcmp(entry_label(entries+3),"C <3 & Ñ"));
+    assert(!strcmp(entry_label(entries+4),"d.zip"));
+    assert(!strcmp(entries[2].name,"b.zip"));
+    GmIndex g={0};
+    assert(gm_open(&g,ROMS_PATH,TEST_DIR,1,1)==2 && g.count==6);
+    assert(!strcmp(gm_lookup(&g,"a.zip"),"A & B ñ á"));
+    gm_free(&g);
+    unsigned before=file_ops;
+    for (int i=0;i<2000;++i) {
+        char path[MAX_PATH_LEN];
+        assert(!strcmp(entry_label(entries+2),"Mr. Do!"));
+        assert(lnr_list_path(2,path,sizeof path) && !strcmp(path,TEST_DIR "/b.zip"));
+    }
+    assert(before==file_ops);
+    selected_index=2;
+    d6_move_star(1);
+    assert(d6_pinned==1 && !strcmp(entries[0].name,"b.zip"));
+    assert(selected_index==3 && !strcmp(entry_label(entries+selected_index),"C <3 & Ñ"));
+    d6_move_star(1);
+    assert(selected_index==4 && !strcmp(entries[selected_index].name,"d.zip"));
+    d6_move_star(1);
+    assert(selected_index==4 && !strcmp(entries[selected_index].name,"a.zip"));
+    d6_move_star(1);
+    assert(d6_pinned==4 && selected_index==0 && !strcmp(entries[0].name,"a.zip"));
+    d6_move_star(0);
+    assert(d6_pinned==3 && selected_index==4 && !strcmp(entries[4].name,"a.zip"));
+    assert(before==file_ops);
+    strcpy(favs[0].full_path,TEST_DIR "/b.zip");
+    strcpy(favs[0].game_name,"b");
+    fav_count=1;
+    scan_directory(TEST_DIR);
+    assert(d6_pinned==1 && !strcmp(entry_label(entries),"Mr. Do!"));
+    selected_index=2;
+    d6_move_star(1);
+    assert(selected_index==3 && !strcmp(entries[3].name,"c.zip"));
+    enter_favourites_view();
+    assert(entry_count==1 && !strcmp(entry_label(entries),"Mr. Do!") && !strcmp(entries->name,"b"));
+    viewing_favourites=false;
+    fav_count=0;
+    strcpy(recent[0].full_path,TEST_DIR "/c.zip");
+    strcpy(recent[0].game_name,"c");
+    enter_recents_view();
+    assert(entry_count==1 && !strcmp(entry_label(entries),"C <3 & Ñ") && !strcmp(entries->name,"c"));
+    viewing_recents=false;
+    settings_favorites_first=0;
+    scan_directory(TEST_DIR);
+    selected_index=2;
+    d6_move_star(1);
+    assert(!d6_pinned && selected_index==3 && !strcmp(entries[2].name,"b.zip"));
+    settings_favorites_first=1;
+    scan_directory(TEST_DIR "/sub");
+    assert(entry_count==1 && !strcmp(entry_label(entries),"Subfolder"));
+    strcpy(search_scope,TEST_DIR);
+    strcpy(search_query,"Mr.");
+    run_search();
+    assert(entry_count==1 && !strcmp(search_results[0].path,TEST_DIR "/b.zip"));
+    assert(!strcmp(entry_label(entries),"Mr. Do!") && !strcmp(entries[0].name,"b.zip"));
+    strcpy(search_query,"a.zip");
+    run_search();
+    assert(entry_count==2);
+    d6_move_star(1);
+    assert(selected_index==1);
+    viewing_search=false;
+    file(TEST_DIR "/sub/gamelist.xml","<gameList><game><path>a.zip</path><name>Local</name></game></gameList>");
+    scan_directory(TEST_DIR "/sub");
+    assert(!strcmp(entry_label(entries),"Local"));
+    char cache[512];
+    snprintf(cache,sizeof cache,CACHE_DIR "/gm-%08x.bin",
+             (unsigned)gm_hash(2166136261u,CATALOG,strlen(CATALOG)));
+    file(cache,"broken");
+    assert(gm_open(&g,ROMS_PATH,TEST_DIR,1,1)==1);
+    gm_free(&g);
+    assert(gm_open(&g,ROMS_PATH,TEST_DIR,1,1)==2);
+    gm_free(&g);
+    file(CATALOG,"<gameList><game><path>a.zip</path><name>Other</name></game></gameList>");
+    scan_directory(TEST_DIR);
+    assert(!strcmp(entry_label(entries+1),"Other") && !entries[2].title);
+    struct stat saved;
+    assert(!stat(CATALOG,&saved));
+    file(CATALOG,"<gameList><game><path>a.zip</path><name>Nuevo</name></game></gameList>");
+    struct timespec times[2]={saved.st_atim,saved.st_mtim};
+    assert(!utimensat(AT_FDCWD,card(CATALOG),times,0));
+    scan_directory(TEST_DIR);
+    assert(!strcmp(entry_label(entries+1),"Nuevo"));
+    file(CATALOG,"<gameList><game><path>a.zip</path><name>Broken</name></game>");
+    scan_directory(TEST_DIR);
+    assert(!entries[1].title);
+    file(CATALOG,"<!DOCTYPE x SYSTEM 'file:///ignored'><gameList><game><path>a.zip</path><name>X</name></game></gameList>");
+    scan_directory(TEST_DIR);
+    assert(!entries[1].title);
+    check_large_catalog();
+    cache_clear();
+    assert(access(cache,F_OK)!=0);
+    settings_file_cache=0;
+    file(CATALOG,"<gameList><game><path>a.zip</path><name>No cache</name></game></gameList>");
+    scan_directory(TEST_DIR);
+    assert(!strcmp(entry_label(entries+1),"No cache") && access(cache,F_OK)!=0);
+    assert(!unlink(CATALOG));
+    scan_directory(TEST_DIR);
+    assert(!entries[1].title && !strcmp(entry_label(entries+1),"a.zip"));
+    free(entries); entries=NULL; entry_count=entry_capacity=0;
+    free(search_results); search_results=NULL; search_results_count=search_results_cap=0;
+    titles_clear();
+    strcpy(current_path,ROMS_PATH);
+    assert(!unlink(SETTINGS_FILE));
+    puts("RC4 catalogue, persistent index, cache invalidation, no scroll I/O, search, favourites and recents OK");
 }
 
 int main(void) {
     setup();
     check_picker();
     check_order();
+    check_catalog();
     check_gauge();
     check_beta5();
     return 0;
